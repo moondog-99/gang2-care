@@ -68,6 +68,7 @@ function banners() {
 
 // ---------- 체크리스트 ----------
 const CAN_TOP = ['food', 'pre', 'post', 'powder']; // 토핑을 섞을 수 있는 종류
+const TOPPING_ONLY = ['cheese', 'sweetpotato', 'chicken']; // "+ 토핑" 으로만 넣는 항목
 function entryHtml(e, tops) {
   const l = e.log;
   const k = esc(e.key);
@@ -117,7 +118,7 @@ function todayView() {
         ${open ? `<div class="row"><button data-a="repeat" data-v="0" class="${ui.repeat ? '' : 'on'}">이 날만</button>
           <button data-a="repeat" data-v="1" class="${ui.repeat ? 'on' : ''}">이 날부터 매일</button></div>
           <p class="muted">누를 때마다 하나씩 추가돼요.</p>
-          <div class="row">${C.items(X).map(i => `<button data-a="pick" data-v="${i.key}">${esc(i.name)}</button>`).join('')}</div>` : ''}
+          <div class="row">${C.items(X).filter(i => !TOPPING_ONLY.includes(i.key)).map(i => `<button data-a="pick" data-v="${i.key}">${esc(i.name)}</button>`).join('')}</div>` : ''}
         ${list.map(e => e.type !== 'eye' ? entryHtml(e, inSlot.filter(t => t.parent === e.key))
           : e === list.find(x => x.type === 'eye') ? eyeRow(list.filter(x => x.type === 'eye'), s.key, es) : '').join('')}</section>`;
     }).join('')}`;
