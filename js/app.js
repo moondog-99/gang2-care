@@ -9,7 +9,7 @@ const md = d => `${+d.slice(5, 7)}월 ${+d.slice(8)}일(${'일월화수목금토
 const when = n => n > 0 ? `${n}일 남음` : n === 0 ? '오늘' : `${-n}일 지남`;
 const TYPES = { pre: '식전약', post: '식후약', powder: '가루약', eye: '안약', fluid: '수액', food: '밥', topping: '토핑' };
 
-const ui = { tab: 'today', date: C.localDate(), month: C.localDate().slice(0, 7), addSlot: null, repeat: false, showWarnings: false };
+const ui = { tab: 'today', date: C.localDate(), month: C.localDate().slice(0, 7), addSlot: null, repeat: false, showWarnings: false, showRoutines: false, showNames: false };
 let X, today;
 
 // ---------- 창 ----------
@@ -72,18 +72,37 @@ function entryHtml(e, tops) {
   const l = e.log;
   const k = esc(e.key);
   const rec = l ? X.byId.get(`log:${ui.date}:${e.key}`) : null;
-  return `<div class="entry">
+  // 한 줄 배치: 체크 · 이름과 토핑 · ⋯ (못 먹음, 빼기는 ⋯ 안에)
+  return `<div class="entry line">
     <button class="check ${l?.status || ''}" data-a="check" data-k="${k}" aria-label="${esc(e.name)} ${l ? '체크 취소' : '완료'}">${l ? (l.status === 'done' ? '✓' : '✕') : ''}</button>
     <div class="info"><b>${esc(e.name)}</b> ${['topping', 'fluid', ...C.FIXED_TYPES].includes(e.type) ? '' : `<span class="muted">${e.amount}${esc(e.unit)}</span>`}
-      ${l ? `<div class="muted">${l.status === 'done' ? '완료' : `못 먹음(${esc(l.reason)})`} <button class="small" data-a="time" data-k="${k}">${esc(l.at)} ✎</button> ${esc(rec?.by)}${l.note ? ' · ' + esc(l.note) : ''}</div>` : ''}
+      <span class="tops">${tops.map(t => `<span>${esc(t.name)}</span>`).join('')}</span>
+      ${!l && CAN_TOP.includes(e.type) ? `<button class="addtop" data-a="topping" data-k="${k}">+ 토핑</button>` : ''}
+      ${l ? `<div class="muted">${l.status === 'done' ? '' : `못 먹음(${esc(l.reason)}) `}<button class="when" data-a="time" data-k="${k}">${esc(l.at)} ✎</button> ${esc(rec?.by)}${l.note ? ' · ' + esc(l.note) : ''}</div>` : ''}
     </div>
-    ${l ? '' : `<button class="small" data-a="missed" data-k="${k}">못 먹음</button>`}
-      <div class="tops">${tops.map(t => `<span>+ ${esc(t.name)}${l ? '' : `<button data-a="remove" data-k="${esc(t.key)}" aria-label="${esc(t.name)} 빼기">✕</button>`}</span>`).join('')}
-        ${!l && CAN_TOP.includes(e.type) ? `<button class="small" data-a="topping" data-k="${k}">+ 토핑</button>` : ''}
-        ${l ? '' : `<button class="small danger remove" data-a="remove" data-k="${k}" aria-label="${esc(e.name)} 빼기">빼기</button>`}</div>
+    ${l ? '' : `<button class="more" data-a="more" data-k="${k}" aria-label="${esc(e.name)} 못 먹음, 빼기">⋯</button>`}
   </div>`;
 }
-
+// 안약은 시간대마다 한 줄로 모으고, 앞 안약에서 10분 뒤 시각을 알려준다
+const EYE_GAP = 10;
+const toMin = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+const toTime = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+function eyeReadyAt(es) { // 아직 10분이 안 지났으면 넣어도 되는 시각, 지났으면 ''
+  if (ui.date !== C.localDate()) return '';
+  const last = Math.max(-1, ...es.filter(e => e.type === 'eye' && e.log?.status === 'done').map(e => toMin(e.log.at)));
+  return last >= 0 && toMin(nowTime()) < last + EYE_GAP ? toTime(last + EYE_GAP) : '';
+}
+const eyeLabel = n => n.replace(/^안약\s*/, '') || n;
+function eyeRow(eyes, slot, all) {
+  const sorted = [...eyes].sort((a, b) => eyeLabel(a.name).localeCompare(eyeLabel(b.name), 'ko', { numeric: true }));
+  const next = sorted.find(e => !e.log);
+  const ready = eyeReadyAt(all);
+  return `<div class="entry line eyes"><b>안약</b><div class="drops">${sorted.map(e => {
+    const l = e.log;
+    return `<div class="drop"><button class="check ${l?.status || ''}" data-a="check" data-k="${esc(e.key)}" aria-label="${esc(e.name)} ${l ? '체크 취소' : '완료'}">${l?.status === 'missed' ? '✕' : esc(eyeLabel(e.name))}</button>
+      <small>${l ? esc(l.at) : e === next && ready ? `${ready}부터` : ''}</small></div>`;
+  }).join('')}</div><button class="more" data-a="eyemore" data-v="${slot}" aria-label="안약 못 먹음, 빼기, 시각">⋯</button></div>`;
+}
 function todayView() {
   const es = C.dayEntries(X, ui.date, today);
   return `<div class="row between"><button data-a="day" data-v="-1" aria-label="전날">◀</button>
@@ -93,13 +112,14 @@ function todayView() {
       const inSlot = es.filter(e => e.slot === s.key);
       const list = inSlot.filter(e => !e.parent || !inSlot.some(p => p.key === e.parent));
       const open = ui.addSlot === s.key;
-      return `<section class="card"><div class="row between"><h2>${esc(s.name)} <span class="muted">${list.filter(e => e.log).length}/${list.length}</span></h2>
+      return `<section class="card slot"><div class="row between"><h2>${esc(s.name)} <span class="muted">${list.filter(e => e.log).length}/${list.length}</span></h2>
         <button data-a="add" data-v="${s.key}" class="${open ? 'on' : ''}">${open ? '닫기' : '+ 추가'}</button></div>
         ${open ? `<div class="row"><button data-a="repeat" data-v="0" class="${ui.repeat ? '' : 'on'}">이 날만</button>
           <button data-a="repeat" data-v="1" class="${ui.repeat ? 'on' : ''}">이 날부터 매일</button></div>
           <p class="muted">누를 때마다 하나씩 추가돼요.</p>
           <div class="row">${C.items(X).map(i => `<button data-a="pick" data-v="${i.key}">${esc(i.name)}</button>`).join('')}</div>` : ''}
-        ${list.map(e => entryHtml(e, inSlot.filter(t => t.parent === e.key))).join('') || '<p class="muted">등록된 항목이 없어요.</p>'}</section>`;
+        ${list.map(e => e.type !== 'eye' ? entryHtml(e, inSlot.filter(t => t.parent === e.key))
+          : e === list.find(x => x.type === 'eye') ? eyeRow(list.filter(x => x.type === 'eye'), s.key, es) : '').join('')}</section>`;
     }).join('')}`;
 }
 
@@ -110,7 +130,9 @@ function calendarView() {
   const h = C.hospitalVisit(X, today);
   const outs = C.items(X).filter(i => C.STOCK_TYPES.includes(i.type)).map(i => [C.runOut(X, i.key, today), i.name]);
   const mark = { done: '✅', partial: '🟡', todo: '⬜', missed: '❌', none: '' };
-  const cells = Array.from({ length: 42 }, (_, i) => {
+  // 이번 달이 걸친 주까지만 그린다
+  const days = new Date(Date.UTC(+ui.month.slice(0, 4), +ui.month.slice(5), 0)).getUTCDate();
+  const cells = Array.from({ length: Math.ceil((C.weekday(first) + days) / 7) * 7 }, (_, i) => {
     const d = C.addDays(start, i);
     let st = C.dayStatus(X, d, today);
     if (d > today && st === 'todo') st = 'none';
@@ -121,7 +143,15 @@ function calendarView() {
   return `<div class="row between"><button data-a="month" data-v="-1">◀</button><h1>${+ui.month.slice(0, 4)}년 ${+ui.month.slice(5)}월</h1><button data-a="month" data-v="1">▶</button></div>
     <div class="cal">${[...'일월화수목금토'].map(d => `<b>${d}</b>`).join('')}${cells}</div>
     <p class="muted">✅ 완료 · 🟡 일부 · ⬜ 미완료 · ❌ 못 먹음 · 🏥 병원 · ⚠ 약 부족 시작<br>날짜를 누르면 그날의 기록을 볼 수 있어요.</p>
-    ${h ? `<div class="card">병원 방문일: <b>${md(h.date)}</b> (${esc(h.name)} 기준)</div>` : ''}`;
+    ${h ? `<div class="card">병원 방문일: <b>${md(h.date)}</b> (${esc(h.name)} 기준)</div>` : ''}
+    ${cycleCard()}`;
+}
+
+function cycleCard() {
+  const slotName = k => C.slots(X).find(s => s.key === k)?.name || k;
+  return `<div class="card"><h2>가루약 단약 주기</h2>
+    ${C.rows(X, 'cycle').filter(c => !c.to || c.to >= today).map(c => `<div class="entry"><div class="info"><b>${esc(C.item(X, c.itemId)?.name || '삭제한 항목')}</b><div class="muted">${md(c.from)}부터 · ${c.onDays}일 복용(${c.slots.map(slotName).join(', ')}) · 단약 ${c.offMin}~${c.offMax}일</div></div>
+      <button class="small" data-a="cycle" data-v="${c.id}">변경</button></div>`).join('') || '<button class="primary" data-a="cycle" data-v="">주기 설정하기</button>'}</div>`;
 }
 
 // ---------- 약·재고 ----------
@@ -135,24 +165,22 @@ const HIDDEN_IN_MEDS = ['cheese', 'sweetpotato', 'chicken', 'eye1', 'eye2', 'eye
 function medsView() {
   const slotName = k => C.slots(X).find(s => s.key === k)?.name || k;
   const iname = k => esc(C.item(X, k)?.name || '삭제한 항목');
+  const routines = C.rows(X, 'routine').filter(r => !r.to || r.to >= today);
   return `<h1>약·재고</h1>
-    ${C.items(X).filter(i => !HIDDEN_IN_MEDS.includes(i.key)).map(i => {
+    <div class="card stocks">${C.items(X).filter(i => !HIDDEN_IN_MEDS.includes(i.key)).map(i => {
       const stocked = C.STOCK_TYPES.includes(i.type) && (i.type !== 'topping' || i.key === 'can');
       const left = stocked ? C.stockLeft(X, i.key) : null;
       const out = stocked ? C.runOut(X, i.key, today) : null;
-      return `<div class="card"><div class="row between"><b>${esc(i.name)}</b><button data-a="item" data-v="${i.key}">수정</button></div>
-        ${stocked ? `<div>${left === null ? '<span class="muted">남은 양을 입력하면 소진일을 알려드려요.</span>' : `남은 양 <b>${amountText(i, left)}</b>${out ? ` · ${md(out)}부터 부족` : ''}`}</div>
-          <div class="row"><button data-a="stock" data-v="${i.key}" data-t="set">${packSize(i) ? '남은 팩 수 입력' : '남은 개수 입력'}</button>${left === null ? '' : `<button data-a="stock" data-v="${i.key}" data-t="add">더 받았어요</button>`}</div>` : ''}</div>`;
+      const info = !stocked ? '' : left === null ? '남은 양 미입력' : `${amountText(i, left)}${out ? (out <= today ? ' · 오늘 부족' : ` · ${+out.slice(5, 7)}/${+out.slice(8)}부터 부족`) : ''}`;
+      return `<div class="entry line"><button class="name" data-a="item" data-v="${i.key}">${esc(i.name)} ✎</button><div class="info muted">${info}</div>
+        ${stocked ? `<button class="small" data-a="stock" data-v="${i.key}" data-t="set">입력</button>${left === null ? '' : `<button class="small" data-a="stock" data-v="${i.key}" data-t="add" aria-label="${esc(i.name)} 더 받았어요">+</button>`}` : ''}</div>`;
     }).join('')}
+      <p class="muted">입력: 지금 남은 양 · +: 새로 받은 양</p></div>
     <button data-a="item" data-v="" class="primary">+ 새 항목 만들기</button>
 
-    <div class="card"><h2>매일 루틴</h2>
-      ${C.rows(X, 'routine').filter(r => !r.to || r.to >= today).map(r => `<div class="entry"><div class="info">${slotName(r.slot)} · <b>${iname(r.itemId)}</b> ${['topping', ...C.FIXED_TYPES].includes(C.item(X, r.itemId)?.type) ? '' : r.amount}${r.parent ? ` <span class="muted">(${iname(r.parent.split('-')[0])}에 섞기)</span>` : ''}${r.from > today ? `<div class="muted">${md(r.from)}부터</div>` : ''}</div>
-        <button class="small" data-a="routine" data-v="${r.id}">변경</button><button class="small danger" data-a="routinedel" data-v="${r.id}">삭제</button></div>`).join('') || '<p class="muted">없어요. 체크리스트에서 "이 날부터 매일"로 추가하세요.</p>'}</div>
-
-    <div class="card"><h2>가루약 단약 주기</h2>
-      ${C.rows(X, 'cycle').filter(c => !c.to || c.to >= today).map(c => `<div class="entry"><div class="info"><b>${iname(c.itemId)}</b><div class="muted">${md(c.from)}부터 · ${c.onDays}일 복용(${c.slots.map(slotName).join(', ')}) · 단약 ${c.offMin}~${c.offMax}일</div></div>
-        <button class="small" data-a="cycle" data-v="${c.id}">변경</button></div>`).join('') || '<button class="primary" data-a="cycle" data-v="">주기 설정하기</button>'}</div>`;
+    <div class="card"><button class="fold" data-a="routines" aria-expanded="${ui.showRoutines}">${ui.showRoutines ? '▼' : '▶'} 매일 루틴 (${routines.length}개)</button>
+      ${!ui.showRoutines ? '' : routines.map(r => `<div class="entry"><div class="info">${slotName(r.slot)} · <b>${iname(r.itemId)}</b> ${['topping', ...C.FIXED_TYPES].includes(C.item(X, r.itemId)?.type) ? '' : r.amount}${r.parent ? ` <span class="muted">(${iname(r.parent.split('-')[0])}에 섞기)</span>` : ''}${r.from > today ? `<div class="muted">${md(r.from)}부터</div>` : ''}</div>
+        <button class="small" data-a="routine" data-v="${r.id}">변경</button><button class="small danger" data-a="routinedel" data-v="${r.id}">삭제</button></div>`).join('') || '<p class="muted">없어요. 체크리스트에서 "이 날부터 매일"로 추가하세요.</p>'}</div>`;
 }
 
 // ---------- 건강 ----------
@@ -211,7 +239,7 @@ function settingsView() {
       <p><button data-a="ics">휴대폰 캘린더로 내보내기 (30일)</button></p></div>
     <div class="card"><h2>시간대</h2>${C.slots(X).map(t => `<div class="entry"><div class="info">${esc(t.name)} ${t.time}</div><button class="small" data-a="slot" data-v="${t.key}">수정</button></div>`).join('')}
       <button data-a="slot" data-v="">+ 시간대 추가</button></div>
-    <div class="card"><h2>항목 이름 관리</h2>${C.items(X).map(i => `<div class="entry"><div class="info">${esc(i.name)} <span class="muted">${TYPES[i.type]}</span></div><button class="small" data-a="item" data-v="${i.key}">수정·삭제</button></div>`).join('')}</div>
+    <div class="card"><button class="fold" data-a="names" aria-expanded="${ui.showNames}">${ui.showNames ? '▼' : '▶'} 항목 이름 관리</button>${!ui.showNames ? '' : C.items(X).map(i => `<div class="entry"><div class="info">${esc(i.name)} <span class="muted">${TYPES[i.type]}</span></div><button class="small" data-a="item" data-v="${i.key}">수정·삭제</button></div>`).join('')}</div>
     <div class="card"><h2>병원 휴무일</h2><p>매주: ${s.closedDays.map(d => '일월화수목금토'[d]).join(', ') || '없음'}<br>날짜: ${s.holidays.map(md).join(', ') || '없음'}</p><button data-a="holiday">수정</button></div>
     <div class="card"><h2>백업</h2><div class="row"><button data-a="export">백업 파일 저장</button><button data-a="import">백업 복원</button></div></div>`;
 }
@@ -257,6 +285,8 @@ function download(name, text, type) {
 const actions = {
   close: () => $('#dlg').close(),
   warnings: () => { ui.showWarnings = !ui.showWarnings; },
+  routines: () => { ui.showRoutines = !ui.showRoutines; },
+  names: () => { ui.showNames = !ui.showNames; },
   tab: v => { ui.tab = v; scrollTo(0, 0); },
   day: v => { ui.date = C.addDays(ui.date, +v); },
   gotoday: () => { ui.date = today; },
@@ -279,7 +309,10 @@ const actions = {
       const by = X.byId.get(logId(e.key)).by;
       if (by !== S.state.name && !confirm(`${by || '다른 가족'}님이 기록한 항목이에요. 취소할까요?`)) return;
       for (const x of [e, ...toppingsOf(e)]) S.del(logId(x.key));
-    } else if (ui.date <= today || confirm('아직 오지 않은 날짜예요. 완료로 표시할까요?')) {
+    } else {
+      if (ui.date > today && !confirm('아직 오지 않은 날짜예요. 완료로 표시할까요?')) return;
+      const ready = e.type === 'eye' && eyeReadyAt(C.dayEntries(X, ui.date, today));
+      if (ready && !confirm(`앞 안약을 넣고 10분이 안 됐어요. (${ready}부터) 그래도 완료로 표시할까요?`)) return;
       for (const x of [e, ...toppingsOf(e)]) saveLog(x);
     }
   },
@@ -297,6 +330,20 @@ const actions = {
       f => {
         for (const x of [e, ...toppingsOf(e)]) saveLog(x, { status: 'missed', reason: f.reason, wasted: !!f.wasted, note: x === e ? f.note : '' });
       });
+  },
+  more: (_, el) => {
+    const e = entry(el.dataset.k);
+    const k = esc(e.key);
+    openDialog(`<h2>${esc(e.name)}</h2>
+      <p><button type="button" data-a="missed" data-k="${k}">못 먹음</button></p>
+      ${toppingsOf(e).map(t => `<p><button type="button" data-a="remove" data-k="${esc(t.key)}">토핑 ${esc(t.name)} 빼기</button></p>`).join('')}
+      <p><button type="button" class="danger" data-a="remove" data-k="${k}">이 항목 빼기</button></p>`);
+  },
+  eyemore: v => {
+    const eyes = C.dayEntries(X, ui.date, today).filter(e => e.slot === v && e.type === 'eye');
+    openDialog(`<h2>안약</h2>${eyes.map(e => `<div class="row between" style="margin:8px 0"><b>${esc(e.name)}</b><span class="row">${e.log
+      ? `<button type="button" data-a="time" data-k="${esc(e.key)}">${esc(e.log.at)} 수정</button>`
+      : `<button type="button" data-a="missed" data-k="${esc(e.key)}">못 먹음</button><button type="button" class="danger" data-a="remove" data-k="${esc(e.key)}">빼기</button>`}</span></div>`).join('')}`);
   },
   remove: (_, el) => {
     const e = entry(el.dataset.k);
@@ -516,6 +563,8 @@ function askName() {
 document.addEventListener('click', async ev => {
   const el = ev.target.closest('[data-a]');
   if (!el) return;
+  // ⋯ 창에서 고른 경우에는 창을 닫고 이어서 처리한다
+  if (['missed', 'remove', 'time'].includes(el.dataset.a) && el.closest('#dlg')) $('#dlg').close();
   try { await actions[el.dataset.a](el.dataset.v, el); }
   catch (e) { alert(e.message); }
   render();
