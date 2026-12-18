@@ -237,8 +237,6 @@ function settingsView() {
     <div class="card"><h2>알림</h2><form id="push">${[['meds', '투약 시간'], ['remind', '30분 지난 미완료'], ['stock', '약·사료 부족, 가루약 선택'], ['hospital', '병원 방문']]
       .map(([k, t]) => `<label><input type="checkbox" name="${k}" ${p[k] ? 'checked' : ''}>${t}</label>`).join('')}<button class="primary">이 휴대폰 알림 켜기/저장</button></form>
       <p><button data-a="ics">휴대폰 캘린더로 내보내기 (30일)</button></p></div>
-    <div class="card"><h2>시간대</h2>${C.slots(X).map(t => `<div class="entry"><div class="info">${esc(t.name)} ${t.time}</div><button class="small" data-a="slot" data-v="${t.key}">수정</button></div>`).join('')}
-      <button data-a="slot" data-v="">+ 시간대 추가</button></div>
     <div class="card"><button class="fold" data-a="names" aria-expanded="${ui.showNames}">${ui.showNames ? '▼' : '▶'} 항목 이름 관리</button>${!ui.showNames ? '' : C.items(X).map(i => `<div class="entry"><div class="info">${esc(i.name)} <span class="muted">${TYPES[i.type]}</span></div><button class="small" data-a="item" data-v="${i.key}">수정·삭제</button></div>`).join('')}</div>
     <div class="card"><h2>병원 휴무일</h2><p>매주: ${s.closedDays.map(d => '일월화수목금토'[d]).join(', ') || '없음'}<br>날짜: ${s.holidays.map(md).join(', ') || '없음'}</p><button data-a="holiday">수정</button></div>
     <div class="card"><h2>백업</h2><div class="row"><button data-a="export">백업 파일 저장</button><button data-a="import">백업 복원</button></div></div>`;
@@ -441,13 +439,6 @@ const actions = {
       if (v) endRoutine('cycle', v, f.from, f.op === 'stop' ? null : slot => slots.includes(slot) && { key: `${f.itemId}-${slot}-c-${id}`, slot });
       if (f.op !== 'stop') S.put(id, 'cycle', { itemId: f.itemId, amount: 1, slots,
         from: f.from, to: null, onDays: +f.onDays, offMin: +f.offMin, offMax: Math.max(+f.offMax, +f.offMin), guide: f.guide });
-    });
-  },
-  slot: v => {
-    const s = v ? C.slots(X).find(x => x.key === v) : { name: '', time: '22:00', order: 9 };
-    openDialog(`<h2>시간대</h2>${field('이름', 'name', s.name, 'required')}${field('시각', 'time', s.time, 'type="time" required')}`, f => {
-      const key = v || Date.now().toString(36);
-      S.put('slot:' + key, 'slot', { key, name: f.name, time: f.time, order: s.order });
     });
   },
   holiday: () => {
