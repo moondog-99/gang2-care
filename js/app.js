@@ -1,0 +1,549 @@
+import * as C from './core.js';
+import * as S from './store.js';
+
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const nowTime = () => new Date().toTimeString().slice(0, 5);
+const uid = p => `${p}:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+const md = d => `${+d.slice(5, 7)}월 ${+d.slice(8)}일(${'일월화수목금토'[C.weekday(d)]})`;
+const when = n => n > 0 ? `${n}일 남음` : n === 0 ? '오늘' : `${-n}일 지남`;
+const TYPES = { pre: '식전약', post: '식후약', powder: '가루약', eye: '안약', fluid: '수액', food: '밥', topping: '토핑' };
+
+const ui = { tab: 'today', date: C.localDate(), month: C.localDate().slice(0, 7), addSlot: null, repeat: false, showWarnings: false };
+let X, today;
+
+// ---------- 창 ----------
+function openDialog(html, onSubmit) {
+  const d = $('#dlg');
+  d.innerHTML = `<form method="dialog">${html}<div class="row between" style="margin-top:14px">
+    <button type="button" data-a="close">닫기</button>${onSubmit ? '<button value="ok" class="primary">저장</button>' : ''}</div></form>`;
+  d.querySelector('form').onsubmit = e => {
+    if (e.submitter?.value === 'ok') onSubmit(Object.fromEntries(new FormData(e.target)), e.target);
+  };
+  d.showModal();
+}
+const field = (label, name, value = '', attrs = 'type="text"') => `<label>${label}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
+const select = (label, name, opts, value) => `<label>${label}<select name="${name}">${opts.map(([v, t]) =>
+  `<option value="${esc(v)}" ${v == value ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+const NUM = 'type="number" step="0.01" min="0" inputmode="decimal"';
+
+// ---------- 경고 ----------
+function banners() {
+  const out = [];
+  const b = (cls, html) => out.push(`<div class="banner ${cls}">${html}</div>`);
+  if (!S.net.online) b('amber', '인터넷이 끊겼어요. 다른 가족의 기록이 안 보일 수 있으니 약을 주기 전에 확인하세요.');
+  else if (S.state.family && !S.net.connected) b('amber', '가족 공유에 연결 중이에요. 다른 가족의 기록이 안 보일 수 있어요.');
+  if (S.net.error) b('amber', '저장 문제: ' + esc(S.net.error));
+  for (const c of C.cyclesOn(X, today, today)) {
+    const name = esc(C.item(X, c.cycle.itemId)?.name);
+    if (c.status === 'pending') {
+      const h = Object.values(C.rows(X, 'health')).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+      b('blue', `${name}: 오늘 먹일지 정해주세요 (단약 ${c.n}일째)
+        <div class="muted">${h.length ? h.map(x => `${md(x.date)} ${esc(healthText(x))}`).join('<br>') : '최근 컨디션 기록이 없어요.'}</div>
+        ${c.cycle.guide ? `<div>수의사 기준: ${esc(c.cycle.guide)}</div>` : ''}
+        <div class="row"><button class="primary" data-a="decide" data-c="${c.cycle.id}" data-v="start">오늘부터 먹이기</button>
+        <button data-a="decide" data-c="${c.cycle.id}" data-v="rest">하루 더 쉬기</button></div>`);
+    } else {
+      const dec = C.get(X, `decision:${c.cycle.id}:${today}`);
+      const who = dec ? `<div class="muted">${esc(dec.by)} 선택 ${esc(dec.at)} ${esc(dec.reason)} <button data-a="undecide" data-c="${c.cycle.id}">되돌리기</button></div>` : '';
+      if (c.status === 'rest') b(c.over ? 'red' : 'blue', `오늘은 ${name} 쉬는 날 (${c.n}일째)${c.over ? '<br>수의사 지시 범위를 넘었어요. 병원에 상담하세요.' : ''}${who}`);
+      else if (c.canRest) b('blue', `${name} 복용 시작일 (단약 ${c.restDays}일 후)${who || `<div><button data-a="decide" data-c="${c.cycle.id}" data-v="rest">하루 더 쉬기</button></div>`}`);
+    }
+  }
+  // 약·병원 경고는 여러 개면 한 줄로 접는다 (병원 방문이 맨 앞)
+  const red = [];
+  const h = C.hospitalVisit(X, today);
+  if (h && h.days <= 5) red.push(`🏥 병원 방문: ${md(h.date)} (${when(h.days)}) · ${esc(h.name)} 기준${h.moved ? ' · 휴무일이라 앞당김' : ''}${h.closed ? ' · 휴무일이에요! 전화해 보세요' : ''}`);
+  for (const w of C.warnings(X, today)) {
+    if (w.kind === 'low') red.push(`⚠ ${esc(w.name)} 1팩 이하로 남았어요 (${w.left}mL)`);
+    else red.push(`⚠ ${esc(w.name)} 곧 떨어져요: ${md(w.date)}부터 부족 (${when(w.days)})`);
+  }
+  if (red.length === 1) b('red', red[0]);
+  else if (red.length) {
+    out.push(`<button class="banner red" data-a="warnings" aria-expanded="${ui.showWarnings}">${ui.showWarnings ? `경고 ${red.length}건 · 접기 ▲` : `${red[0]}<br>외 ${red.length - 1}건 더 보기 ▼`}</button>`);
+    if (ui.showWarnings) red.forEach(t => b('red', t));
+  }
+  return out.join('');
+}
+
+// ---------- 체크리스트 ----------
+const CAN_TOP = ['food', 'pre', 'post', 'powder']; // 토핑을 섞을 수 있는 종류
+function entryHtml(e, tops) {
+  const l = e.log;
+  const k = esc(e.key);
+  const rec = l ? X.byId.get(`log:${ui.date}:${e.key}`) : null;
+  return `<div class="entry">
+    <button class="check ${l?.status || ''}" data-a="check" data-k="${k}" aria-label="${esc(e.name)} ${l ? '체크 취소' : '완료'}">${l ? (l.status === 'done' ? '✓' : '✕') : ''}</button>
+    <div class="info"><b>${esc(e.name)}</b> ${['topping', 'fluid', ...C.FIXED_TYPES].includes(e.type) ? '' : `<span class="muted">${e.amount}${esc(e.unit)}</span>`}
+      ${l ? `<div class="muted">${l.status === 'done' ? '완료' : `못 먹음(${esc(l.reason)})`} <button class="small" data-a="time" data-k="${k}">${esc(l.at)} ✎</button> ${esc(rec?.by)}${l.note ? ' · ' + esc(l.note) : ''}</div>` : ''}
+    </div>
+    ${l ? '' : `<button class="small" data-a="missed" data-k="${k}">못 먹음</button>`}
+      <div class="tops">${tops.map(t => `<span>+ ${esc(t.name)}${l ? '' : `<button data-a="remove" data-k="${esc(t.key)}" aria-label="${esc(t.name)} 빼기">✕</button>`}</span>`).join('')}
+        ${!l && CAN_TOP.includes(e.type) ? `<button class="small" data-a="topping" data-k="${k}">+ 토핑</button>` : ''}
+        ${l ? '' : `<button class="small danger remove" data-a="remove" data-k="${k}" aria-label="${esc(e.name)} 빼기">빼기</button>`}</div>
+  </div>`;
+}
+
+function todayView() {
+  const es = C.dayEntries(X, ui.date, today);
+  return `<div class="row between"><button data-a="day" data-v="-1" aria-label="전날">◀</button>
+    <h1>${md(ui.date)}${ui.date === today ? ' 오늘' : ''}</h1><button data-a="day" data-v="1" aria-label="다음날">▶</button></div>
+    ${ui.date !== today ? '<button data-a="gotoday">오늘로 가기</button>' : ''}
+    ${C.slots(X).map(s => {
+      const inSlot = es.filter(e => e.slot === s.key);
+      const list = inSlot.filter(e => !e.parent || !inSlot.some(p => p.key === e.parent));
+      const open = ui.addSlot === s.key;
+      return `<section class="card"><div class="row between"><h2>${esc(s.name)} <span class="muted">${list.filter(e => e.log).length}/${list.length}</span></h2>
+        <button data-a="add" data-v="${s.key}" class="${open ? 'on' : ''}">${open ? '닫기' : '+ 추가'}</button></div>
+        ${open ? `<div class="row"><button data-a="repeat" data-v="0" class="${ui.repeat ? '' : 'on'}">이 날만</button>
+          <button data-a="repeat" data-v="1" class="${ui.repeat ? 'on' : ''}">이 날부터 매일</button></div>
+          <p class="muted">누를 때마다 하나씩 추가돼요.</p>
+          <div class="row">${C.items(X).map(i => `<button data-a="pick" data-v="${i.key}">${esc(i.name)}</button>`).join('')}</div>` : ''}
+        ${list.map(e => entryHtml(e, inSlot.filter(t => t.parent === e.key))).join('') || '<p class="muted">등록된 항목이 없어요.</p>'}</section>`;
+    }).join('')}`;
+}
+
+// ---------- 달력 ----------
+function calendarView() {
+  const first = ui.month + '-01';
+  const start = C.addDays(first, -C.weekday(first));
+  const h = C.hospitalVisit(X, today);
+  const outs = C.items(X).filter(i => C.STOCK_TYPES.includes(i.type)).map(i => [C.runOut(X, i.key, today), i.name]);
+  const mark = { done: '✅', partial: '🟡', todo: '⬜', missed: '❌', none: '' };
+  const cells = Array.from({ length: 42 }, (_, i) => {
+    const d = C.addDays(start, i);
+    let st = C.dayStatus(X, d, today);
+    if (d > today && st === 'todo') st = 'none';
+    const cyc = C.cyclesOn(X, d, today).map(c => c.status === 'on' ? '가루' : c.status === 'rest' ? '단약' : '선택');
+    const marks = [h?.date === d ? '🏥' : '', outs.some(o => o[0] === d) ? '⚠' : ''].join('');
+    return `<button data-a="open" data-v="${d}" class="${d === today ? 'today' : ''} ${d.startsWith(ui.month) ? '' : 'out'}">${+d.slice(8)}<br>${mark[st]}<br>${cyc.join(' ')}${marks}</button>`;
+  }).join('');
+  return `<div class="row between"><button data-a="month" data-v="-1">◀</button><h1>${+ui.month.slice(0, 4)}년 ${+ui.month.slice(5)}월</h1><button data-a="month" data-v="1">▶</button></div>
+    <div class="cal">${[...'일월화수목금토'].map(d => `<b>${d}</b>`).join('')}${cells}</div>
+    <p class="muted">✅ 완료 · 🟡 일부 · ⬜ 미완료 · ❌ 못 먹음 · 🏥 병원 · ⚠ 약 부족 시작<br>날짜를 누르면 그날의 기록을 볼 수 있어요.</p>
+    ${h ? `<div class="card">병원 방문일: <b>${md(h.date)}</b> (${esc(h.name)} 기준)</div>` : ''}`;
+}
+
+// ---------- 약·재고 ----------
+// 수액은 팩 단위로 입력하고 계산은 mL 로 한다
+const packSize = i => i.type === 'fluid' ? Number(i.packSize) || 500 : 0;
+const amountText = (i, n) => packSize(i) ? `${Math.round(n / packSize(i) * 100) / 100}팩 (${n}mL)` : `${n}${esc(i.unit)}`;
+// 양을 입력하지 않는 종류
+const noQty = type => type === 'topping' || C.FIXED_TYPES.includes(type);
+// 체크리스트에는 남기고 이 화면에서만 뺀 기본 항목
+const HIDDEN_IN_MEDS = ['cheese', 'sweetpotato', 'chicken', 'eye1', 'eye2', 'eye3'];
+function medsView() {
+  const slotName = k => C.slots(X).find(s => s.key === k)?.name || k;
+  const iname = k => esc(C.item(X, k)?.name || '삭제한 항목');
+  return `<h1>약·재고</h1>
+    ${C.items(X).filter(i => !HIDDEN_IN_MEDS.includes(i.key)).map(i => {
+      const stocked = C.STOCK_TYPES.includes(i.type) && (i.type !== 'topping' || i.key === 'can');
+      const left = stocked ? C.stockLeft(X, i.key) : null;
+      const out = stocked ? C.runOut(X, i.key, today) : null;
+      return `<div class="card"><div class="row between"><b>${esc(i.name)}</b><button data-a="item" data-v="${i.key}">수정</button></div>
+        ${stocked ? `<div>${left === null ? '<span class="muted">남은 양을 입력하면 소진일을 알려드려요.</span>' : `남은 양 <b>${amountText(i, left)}</b>${out ? ` · ${md(out)}부터 부족` : ''}`}</div>
+          <div class="row"><button data-a="stock" data-v="${i.key}" data-t="set">${packSize(i) ? '남은 팩 수 입력' : '남은 개수 입력'}</button>${left === null ? '' : `<button data-a="stock" data-v="${i.key}" data-t="add">더 받았어요</button>`}</div>` : ''}</div>`;
+    }).join('')}
+    <button data-a="item" data-v="" class="primary">+ 새 항목 만들기</button>
+
+    <div class="card"><h2>매일 루틴</h2>
+      ${C.rows(X, 'routine').filter(r => !r.to || r.to >= today).map(r => `<div class="entry"><div class="info">${slotName(r.slot)} · <b>${iname(r.itemId)}</b> ${['topping', ...C.FIXED_TYPES].includes(C.item(X, r.itemId)?.type) ? '' : r.amount}${r.parent ? ` <span class="muted">(${iname(r.parent.split('-')[0])}에 섞기)</span>` : ''}${r.from > today ? `<div class="muted">${md(r.from)}부터</div>` : ''}</div>
+        <button class="small" data-a="routine" data-v="${r.id}">변경</button><button class="small danger" data-a="routinedel" data-v="${r.id}">삭제</button></div>`).join('') || '<p class="muted">없어요. 체크리스트에서 "이 날부터 매일"로 추가하세요.</p>'}</div>
+
+    <div class="card"><h2>가루약 단약 주기</h2>
+      ${C.rows(X, 'cycle').filter(c => !c.to || c.to >= today).map(c => `<div class="entry"><div class="info"><b>${iname(c.itemId)}</b><div class="muted">${md(c.from)}부터 · ${c.onDays}일 복용(${c.slots.map(slotName).join(', ')}) · 단약 ${c.offMin}~${c.offMax}일</div></div>
+        <button class="small" data-a="cycle" data-v="${c.id}">변경</button></div>`).join('') || '<button class="primary" data-a="cycle" data-v="">주기 설정하기</button>'}</div>`;
+}
+
+// ---------- 건강 ----------
+const HEALTH = { meal: ['식사량', ['', '안 먹음', '조금', '절반', '다 먹음']], water: ['물', ['', '안 마심', '적게', '보통', '많이']],
+  stool: ['대변', ['', '없음', '딱딱', '보통', '묽음', '설사', '피 섞임']],
+  vomit: ['구토', ['', '없음', '1회', '2회', '3회 이상']] };
+const healthText = h => [...Object.entries(HEALTH).filter(([k]) => h[k]).map(([k, v]) => `${v[0]} ${h[k]}`), h.weight ? `체중 ${h.weight}kg` : '', h.memo].filter(Boolean).join(', ');
+
+function healthView() {
+  const h = C.get(X, 'health:' + ui.date) || {};
+  const info = C.get(X, 'info') || {};
+  const tel = n => n ? `<a href="tel:${esc(n.replace(/[^\d+]/g, ''))}">${esc(n)}</a>` : '미입력';
+  const meds = C.items(X).filter(i => [...C.MED_TYPES, 'eye', 'fluid'].includes(i.type))
+    .filter(i => C.rows(X, 'routine').some(r => r.itemId === i.key && (!r.to || r.to >= today)) || C.rows(X, 'cycle').some(c => c.itemId === i.key));
+  return `<h1>건강 기록</h1>
+    <div class="row between"><button data-a="day" data-v="-1">◀</button><b>${md(ui.date)}</b><button data-a="day" data-v="1">▶</button></div>
+    <form class="card" id="health">${Object.entries(HEALTH).map(([k, [label, opts]]) => select(label, k, opts.map(o => [o, o || '선택 안 함']), h[k] || '')).join('')}
+      ${field('체중(kg)', 'weight', h.weight, NUM)}${field('메모', 'memo', h.memo)}<button class="primary">저장</button></form>
+    <button data-a="report">병원용 요약 보기 (최근 2주)</button>
+    <div class="card"><h2>비상 정보</h2>
+      <p>다니는 병원: ${esc(info.clinic)} ${tel(info.phone)}</p><p>24시 병원: ${esc(info.er)} ${tel(info.erPhone)}</p>
+      <p>현재 약: ${meds.map(m => esc(m.name)).join(', ') || '없음'}</p><button data-a="info">수정</button></div>`;
+}
+
+function reportView() {
+  const days = Array.from({ length: 14 }, (_, i) => C.addDays(today, -i));
+  return `<div class="row between noprint"><button data-a="tab" data-v="health">← 돌아가기</button><button class="primary" data-a="print">인쇄 / PDF 저장</button></div>
+    <h1>병원용 요약</h1><p>${md(days[13])} ~ ${md(today)}</p>
+    <table><tr><th>날짜</th><th>투약·식사</th><th>가루약 주기</th><th>컨디션</th></tr>
+    ${days.map(d => {
+      const es = C.dayEntries(X, d, today).filter(e => !e.parent);
+      const done = es.filter(e => e.log?.status === 'done').length;
+      const missed = es.filter(e => e.log?.status === 'missed').map(e => `못 먹음: ${e.name}(${e.log.reason}${e.log.note ? ', ' + e.log.note : ''})`);
+      const cyc = C.cyclesOn(X, d, today).map(c => {
+        const dec = C.get(X, `decision:${c.cycle.id}:${d}`);
+        return `${c.status === 'on' ? '복용' : c.status === 'rest' ? `단약 ${c.n}일째` : '선택 대기'}${dec?.reason ? ` (${dec.reason})` : ''}`;
+      });
+      const h = C.get(X, 'health:' + d);
+      return `<tr><td>${d.slice(5)}</td><td>${es.length ? `${done}/${es.length} 완료` : '-'}<br>${missed.map(esc).join('<br>')}</td><td>${cyc.map(esc).join('<br>')}</td><td>${h ? esc(healthText(h)) : ''}</td></tr>`;
+    }).join('')}</table>`;
+}
+
+// ---------- 설정 ----------
+function settingsView() {
+  const s = C.settings(X);
+  const f = S.state.family;
+  const p = { meds: true, remind: true, stock: true, hospital: true, ...S.state.prefs };
+  return `<h1>설정</h1>
+    <div class="card"><h2>내 이름</h2><p>${esc(S.state.name) || '<span class="muted">미입력</span>'}</p><button data-a="name">바꾸기</button></div>
+    <div class="card"><h2>가족 공유</h2>
+      ${!S.cloudReady ? '<p class="muted">아직 공유 서버가 설정되지 않아 이 휴대폰에만 저장돼요. 설치안내.md를 따라 설정하세요.</p>'
+      : f ? `<p>가족 코드 <b>${esc(f.code)}</b></p><button data-a="invite">초대 링크 복사</button>`
+      : '<div class="row"><button class="primary" data-a="create">가족 만들기</button><button data-a="join">코드로 참여</button></div>'}</div>
+    <div class="card"><h2>알림</h2><form id="push">${[['meds', '투약 시간'], ['remind', '30분 지난 미완료'], ['stock', '약·사료 부족, 가루약 선택'], ['hospital', '병원 방문']]
+      .map(([k, t]) => `<label><input type="checkbox" name="${k}" ${p[k] ? 'checked' : ''}>${t}</label>`).join('')}<button class="primary">이 휴대폰 알림 켜기/저장</button></form>
+      <p><button data-a="ics">휴대폰 캘린더로 내보내기 (30일)</button></p></div>
+    <div class="card"><h2>시간대</h2>${C.slots(X).map(t => `<div class="entry"><div class="info">${esc(t.name)} ${t.time}</div><button class="small" data-a="slot" data-v="${t.key}">수정</button></div>`).join('')}
+      <button data-a="slot" data-v="">+ 시간대 추가</button></div>
+    <div class="card"><h2>항목 이름 관리</h2>${C.items(X).map(i => `<div class="entry"><div class="info">${esc(i.name)} <span class="muted">${TYPES[i.type]}</span></div><button class="small" data-a="item" data-v="${i.key}">수정·삭제</button></div>`).join('')}</div>
+    <div class="card"><h2>병원 휴무일</h2><p>매주: ${s.closedDays.map(d => '일월화수목금토'[d]).join(', ') || '없음'}<br>날짜: ${s.holidays.map(md).join(', ') || '없음'}</p><button data-a="holiday">수정</button></div>
+    <div class="card"><h2>백업</h2><div class="row"><button data-a="export">백업 파일 저장</button><button data-a="import">백업 복원</button></div></div>`;
+}
+
+// ---------- 그리기 ----------
+let lastBanners = '';
+let lastToday, lastViewKey, formDirty = false;
+function render() {
+  today = C.localDate();
+  // 앱을 켜둔 채 날짜가 바뀌면 새 날짜를 보여준다 (어제 칸에 체크하는 것 방지)
+  if (lastToday && lastToday !== today) {
+    if (ui.date === lastToday) ui.date = today;
+    if (ui.month === lastToday.slice(0, 7)) ui.month = today.slice(0, 7);
+  }
+  lastToday = today;
+  X = S.index();
+  const views = { today: todayView, calendar: calendarView, meds: medsView, health: healthView, report: reportView, settings: settingsView };
+  // 같은 화면에서 입력 중이거나 저장 전이면 갈아엎지 않는다 (다른 화면으로 가면 항상 새로 그린다)
+  const viewKey = `${ui.tab}|${ui.date}`;
+  if (viewKey !== lastViewKey) formDirty = false;
+  const typing = document.activeElement?.matches('#view form input, #view form select');
+  if (viewKey !== lastViewKey || !(formDirty || typing)) $('#view').innerHTML = views[ui.tab]();
+  lastViewKey = viewKey;
+  const b = ui.tab === 'report' ? '' : banners();
+  if (b !== lastBanners) $('#banners').innerHTML = lastBanners = b;
+  $('#tabs').innerHTML = [['today', '✔', '체크'], ['health', '❤', '건강'], ['calendar', '📅', '달력'], ['meds', '💊', '약·재고'], ['settings', '⚙', '설정']]
+    .map(([k, i, t]) => `<button data-a="tab" data-v="${k}" class="${ui.tab === k ? 'on' : ''}">${i}<br>${t}</button>`).join('');
+}
+
+// ---------- 동작 ----------
+const entry = k => C.dayEntries(X, ui.date, today).find(e => e.key === k);
+const logId = k => `log:${ui.date}:${k}`;
+const toppingsOf = e => C.dayEntries(X, ui.date, today).filter(t => t.parent === e.key);
+const saveLog = (e, extra) => S.put(logId(e.key), 'log', { date: ui.date, slot: e.slot, key: e.key, itemId: e.itemId, name: e.name, type: e.type, unit: e.unit, amount: e.amount, parent: e.parent || '',
+  status: 'done', at: nowTime(), reason: '', note: '', wasted: false, created: Date.now(), ...extra });
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+const actions = {
+  close: () => $('#dlg').close(),
+  warnings: () => { ui.showWarnings = !ui.showWarnings; },
+  tab: v => { ui.tab = v; scrollTo(0, 0); },
+  day: v => { ui.date = C.addDays(ui.date, +v); },
+  gotoday: () => { ui.date = today; },
+  open: v => { ui.date = v; ui.tab = 'today'; scrollTo(0, 0); },
+  month: v => { const d = new Date(ui.month + '-15T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + +v); ui.month = d.toISOString().slice(0, 7); },
+  add: v => { ui.addSlot = ui.addSlot === v ? null : v; },
+  repeat: v => { ui.repeat = v === '1'; },
+  pick: v => {
+    const { type, name, dose } = C.item(X, v);
+    const fixed = C.FIXED_TYPES.includes(type);
+    if (fixed && C.dayEntries(X, ui.date, today).filter(e => e.itemId === v).length >= 2
+      && !confirm(`${name}은(는) 하루 2번이에요. 이미 2번 있는데 더 추가할까요?`)) return;
+    const amount = fixed ? 1 : dose;
+    if (ui.repeat) S.put(uid('routine'), 'routine', { itemId: v, slot: ui.addSlot, amount, from: ui.date, to: null });
+    else S.put(uid('once'), 'once', { date: ui.date, itemId: v, slot: ui.addSlot, amount });
+  },
+  check: (_, el) => {
+    const e = entry(el.dataset.k);
+    if (e.log) {
+      const by = X.byId.get(logId(e.key)).by;
+      if (by !== S.state.name && !confirm(`${by || '다른 가족'}님이 기록한 항목이에요. 취소할까요?`)) return;
+      for (const x of [e, ...toppingsOf(e)]) S.del(logId(x.key));
+    } else if (ui.date <= today || confirm('아직 오지 않은 날짜예요. 완료로 표시할까요?')) {
+      for (const x of [e, ...toppingsOf(e)]) saveLog(x);
+    }
+  },
+  time: (_, el) => {
+    const e = entry(el.dataset.k);
+    openDialog(`<h2>${esc(e.name)} 시각</h2>${field('시각', 'at', e.log.at, 'type="time" required')}${field('메모', 'note', e.log.note)}`,
+      f => {
+        for (const x of [e, ...toppingsOf(e)]) if (x.log) S.put(logId(x.key), 'log', { ...C.get(X, logId(x.key)), at: f.at, note: x === e ? f.note : x.log.note });
+      });
+  },
+  missed: (_, el) => {
+    const e = entry(el.dataset.k);
+    openDialog(`<h2>${esc(e.name)} 못 먹음</h2>${select('이유', 'reason', [['거부', '거부'], ['뱉음', '뱉음'], ['토함', '토함']])}
+      ${select('약(음식)은?', 'wasted', [['1', '버렸어요 (재고에서 빼기)'], ['', '남아 있어요']], '1')}${field('메모', 'note')}`,
+      f => {
+        for (const x of [e, ...toppingsOf(e)]) saveLog(x, { status: 'missed', reason: f.reason, wasted: !!f.wasted, note: x === e ? f.note : '' });
+      });
+  },
+  remove: (_, el) => {
+    const e = entry(el.dataset.k);
+    const kids = toppingsOf(e);
+    const note = kids.length ? `<p>붙어 있는 ${kids.map(t => esc(t.name)).join(', ')}도 함께 빠져요.</p>` : '';
+    if (e.source === 'once') {
+      const more = kids.length ? `\n붙어 있는 ${kids.map(t => t.name).join(', ')}도 함께 빠져요.` : '';
+      if (!confirm(`${e.name}을(를) 뺄까요?${more}`)) return;
+      for (const t of kids) if (t.onceId) S.del(t.onceId);
+      S.del(e.onceId); return;
+    }
+    openDialog(`<h2>${esc(e.name)} 빼기</h2>${note}${select('범위', 'scope', e.source === 'daily' ? [['day', '이 날만'], ['all', '이 날부터 계속']] : [['day', '이 날만']])}`, f => {
+      if (f.scope === 'day') S.put(`skip:${ui.date}:${e.key}`, 'skip', {});
+      else endRoutine('routine', e.routineId, ui.date);
+    });
+  },
+  topping: (_, el) => {
+    const e = entry(el.dataset.k);
+    openDialog(`<h2>${esc(e.name)}에 섞을 토핑</h2>
+      <div class="row">${C.items(X).filter(i => i.type === 'topping').map(i => `<button type="button" data-a="addtop" data-v="${i.key}" data-k="${esc(e.key)}">${esc(i.name)}</button>`).join('')}</div>
+      ${e.source === 'cycle' ? '<p class="muted">가루약 쉬는 날에는 이 토핑도 안 보여요.</p>' : ''}`);
+  },
+  // 붙는 항목이 매일 나오면 토핑도 매일, 하루짜리면 그날만
+  addtop: (v, el) => {
+    const e = entry(el.dataset.k);
+    const t = { itemId: v, slot: e.slot, amount: C.item(X, v).dose, parent: e.key };
+    if (e.source === 'daily' || e.source === 'cycle') S.put(uid('routine'), 'routine', { ...t, from: ui.date, to: null });
+    else S.put(uid('once'), 'once', { date: ui.date, ...t });
+    $('#dlg').close();
+  },
+  decide: (v, el) => {
+    const c = el.dataset.c;
+    const save = reason => S.put(`decision:${c}:${today}`, 'decision', { choice: v, reason, by: S.state.name, at: nowTime() });
+    if (v === 'rest') openDialog(`<h2>하루 더 쉬기</h2>${field('이유', 'reason', '', 'type="text" required')}`, f => save(f.reason));
+    else save('');
+  },
+  undecide: (_, el) => S.del(`decision:${el.dataset.c}:${today}`),
+  item: v => {
+    const i = v ? C.item(X, v) : { name: '', type: 'topping', unit: '개', dose: 1 };
+    openDialog(`<h2>${v ? '항목 수정' : '새 항목'}</h2>${field('이름', 'name', i.name, 'required')}
+      ${select('종류', 'type', Object.entries(TYPES), i.type)}<div id="qty" ${noQty(i.type) ? 'hidden' : ''}>${field('단위(알, 포, g, mL, 캔)', 'unit', i.unit)}
+      ${field('1회 양 (0.5, 0.25 가능)', 'dose', i.dose, NUM + ' required')}</div>
+      <div id="pack" ${i.type === 'fluid' ? '' : 'hidden'}>${field('1팩 용량(mL)', 'packSize', i.packSize || 500, 'type="number" min="1"')}<p class="muted">수액의 1회 양은 합친 양이에요. (35mL씩 2번이면 70)</p></div>
+      ${v ? '<button type="button" class="danger" data-a="itemdel" data-v="' + v + '">이 항목 삭제</button>' : ''}`, f => {
+      const key = v || Date.now().toString(36);
+      if (C.FIXED_TYPES.includes(f.type)) { f.unit = C.FIXED_UNITS[f.type]; f.dose = 1; }
+      S.put('item:' + key, 'item', { ...i, key, name: f.name, type: f.type, unit: f.unit, dose: +f.dose, packSize: +f.packSize, order: i.order ?? Date.now() });
+      if (!v || +f.dose === i.dose) return;
+      for (const kind of ['routine', 'cycle', 'once']) for (const { id, ts, by, ...r } of C.rows(X, kind)) {
+        const current = kind === 'once' ? r.date >= today : !r.to || r.to >= today;
+        if (r.itemId === key && current && r.amount === i.dose) S.put(id, kind, { ...r, amount: +f.dose });
+      }
+    });
+  },
+  itemdel: v => {
+    if (!confirm('항목을 삭제할까요? 지난 기록은 남습니다.')) return;
+    for (const kind of ['routine', 'cycle']) C.rows(X, kind).filter(r => r.itemId === v).forEach(r => endRoutine(kind, r.id, today));
+    S.del('item:' + v); $('#dlg').close();
+  },
+  stock: (v, el) => {
+    const i = C.item(X, v), type = el.dataset.t;
+    openDialog(`<h2>${esc(i.name)} ${type === 'set' ? '지금 남은 양' : '새로 받은 양'}</h2>${packSize(i) ? `<p class="muted">1팩은 ${packSize(i)}mL예요. 반쯤 쓴 팩은 0.5로 적어주세요.</p>` : ''}${field(packSize(i) ? '팩 수' : `양(${esc(i.unit)})`, 'qty', '', NUM + ' required')}`,
+      f => S.put(uid('stock'), 'stock', { itemId: v, type, qty: +f.qty * (packSize(i) || 1), at: Date.now() }));
+  },
+  routine: v => {
+    const r = C.get(X, v), i = C.item(X, r.itemId);
+    openDialog(`<h2>${esc(i?.name)} 루틴 변경</h2>${field('적용 시작일', 'from', today, 'type="date" required')}
+      ${['topping', ...C.FIXED_TYPES].includes(i?.type) ? '' : field('1회 양', 'amount', r.amount, NUM + ' required')}${r.parent ? '' : select('시간대', 'slot', C.slots(X).map(s => [s.key, s.name]), r.slot)}
+      ${select('처리', 'op', [['change', '바꾸기'], ['stop', '이 날부터 중단']])}`, f => {
+      const id = uid('routine'), slot = f.slot || r.slot;
+      endRoutine('routine', v, f.from, f.op === 'change' ? () => ({ key: `${r.itemId}-${slot}-r-${id}`, slot }) : null);
+      if (f.op === 'change') S.put(id, 'routine', { itemId: r.itemId, slot, amount: +(f.amount ?? r.amount), parent: r.parent, from: f.from, to: null });
+    });
+  },
+  // 오늘부터 빼고 지난 기록은 남긴다. 붙어 있던 토핑도 함께 빠진다
+  routinedel: v => {
+    const r = C.get(X, v);
+    const name = C.item(X, r.itemId)?.name || '삭제한 항목';
+    const slot = C.slots(X).find(s => s.key === r.slot)?.name || r.slot;
+    const oldKey = `${r.itemId}-${r.slot}-r-${v}`;
+    const kids = C.rows(X, 'routine').filter(k => k.parent === oldKey && (!k.to || k.to >= today)).map(k => C.item(X, k.itemId)?.name);
+    const note = kids.length ? `\n붙어 있는 ${kids.join(', ')}도 함께 빠져요.` : '';
+    if (confirm(`${slot} ${name}을(를) 매일 루틴에서 삭제할까요?\n지난 기록은 남아요.${note}`)) endRoutine('routine', v, today);
+  },
+  cycle: v => {
+    const c = v ? C.get(X, v) : { itemId: 'powder', amount: 1, slots: ['morning', 'evening'], onDays: 2, offMin: 2, offMax: 3, guide: '' };
+    openDialog(`<h2>가루약 단약 주기</h2>
+      ${select('약', 'itemId', C.items(X).filter(i => i.type === 'powder').map(i => [i.key, i.name]), c.itemId)}
+      ${field('복용을 시작하는 날', 'from', today, 'type="date" required')}
+      ${C.slots(X).map(s => `<label><input type="checkbox" name="s_${s.key}" ${c.slots.includes(s.key) ? 'checked' : ''}>${esc(s.name)}에 복용</label>`).join('')}
+      ${field('복용 일수', 'onDays', c.onDays, 'type="number" min="1" required')}${field('단약 최소 일수', 'offMin', c.offMin, 'type="number" min="1" required')}
+      ${field('단약 최대 일수', 'offMax', c.offMax, 'type="number" min="1" required')}${field('수의사 판단 기준(선택)', 'guide', c.guide)}
+      ${v ? select('처리', 'op', [['change', '바꾸기'], ['stop', '이 날부터 중단']]) : ''}`, f => {
+      const id = uid('cycle'), slots = C.slots(X).map(s => s.key).filter(k => f['s_' + k]);
+      if (v) endRoutine('cycle', v, f.from, f.op === 'stop' ? null : slot => slots.includes(slot) && { key: `${f.itemId}-${slot}-c-${id}`, slot });
+      if (f.op !== 'stop') S.put(id, 'cycle', { itemId: f.itemId, amount: 1, slots,
+        from: f.from, to: null, onDays: +f.onDays, offMin: +f.offMin, offMax: Math.max(+f.offMax, +f.offMin), guide: f.guide });
+    });
+  },
+  slot: v => {
+    const s = v ? C.slots(X).find(x => x.key === v) : { name: '', time: '22:00', order: 9 };
+    openDialog(`<h2>시간대</h2>${field('이름', 'name', s.name, 'required')}${field('시각', 'time', s.time, 'type="time" required')}`, f => {
+      const key = v || Date.now().toString(36);
+      S.put('slot:' + key, 'slot', { key, name: f.name, time: f.time, order: s.order });
+    });
+  },
+  holiday: () => {
+    const s = C.settings(X);
+    openDialog(`<h2>병원 휴무일</h2>${[...'일월화수목금토'].map((d, i) => `<label><input type="checkbox" name="w${i}" ${s.closedDays.includes(i) ? 'checked' : ''}>매주 ${d}요일</label>`).join('')}
+      ${field('휴무 날짜 (쉼표로 구분, 예: 2027-01-01)', 'holidays', s.holidays.join(', '))}`, f =>
+      S.put('settings', 'settings', { closedDays: [0, 1, 2, 3, 4, 5, 6].filter(i => f['w' + i]), holidays: f.holidays.match(/\d{4}-\d{2}-\d{2}/g) || [] }));
+  },
+  info: () => {
+    const i = C.get(X, 'info') || {};
+    openDialog(`<h2>비상 정보</h2>${field('다니는 병원', 'clinic', i.clinic)}${field('전화번호', 'phone', i.phone, 'type="tel"')}
+      ${field('24시 병원', 'er', i.er)}${field('24시 병원 전화번호', 'erPhone', i.erPhone, 'type="tel"')}`, f => S.put('info', 'info', f));
+  },
+  report: () => { ui.tab = 'report'; scrollTo(0, 0); },
+  print: () => print(),
+  name: () => askName(),
+  create: async () => { if (!S.state.name) return askName(); await S.createFamily(); },
+  join: () => {
+    if (!S.state.name) return askName();
+    const code = new URLSearchParams(location.hash.slice(1)).get('join') || '';
+    openDialog(`<h2>가족 참여</h2><p class="muted">참여하면 이 휴대폰의 기록은 가족의 기록으로 바뀝니다.</p>${field('가족 코드', 'code', code, 'required')}`,
+      f => S.joinFamily(f.code).catch(e => alert(e.message)));
+  },
+  invite: async () => {
+    const url = `${location.origin}${location.pathname}#join=${S.state.family.code}`;
+    try { await navigator.clipboard.writeText(url); alert('복사했어요. 가족에게만 보내세요.'); }
+    catch { prompt('이 주소를 복사하세요', url); }
+  },
+  ics: () => download('돌봄일정.ics', ics(), 'text/calendar'),
+  export: () => download(`돌봄백업-${today}.json`, JSON.stringify({ app: 'dogcare', records: Object.values(S.state.records) }), 'application/json'),
+  import: () => {
+    const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.json' });
+    input.onchange = async () => {
+      try {
+        const data = JSON.parse(await input.files[0].text());
+        if (data.app !== 'dogcare') throw new Error();
+        if (!confirm('백업 내용으로 덮어쓸까요? 가족에게도 반영됩니다.')) return;
+        for (const r of data.records) S.put(r.id, r.kind, r.data, r.deleted);
+      } catch { alert('백업 파일을 읽을 수 없어요.'); }
+    };
+    input.click();
+  },
+};
+
+// 시작일 전날까지만 유지 (과거 기록 보존)
+// next(시간대)가 새 항목을 알려주면 붙어 있던 토핑을 옮기고, 없으면 함께 끝낸다
+function endRoutine(kind, id, from, next) {
+  const r = C.get(S.index(), id);
+  if (r.from >= from) S.del(id);
+  else S.put(id, kind, { ...r, to: C.addDays(from, -1) });
+  for (const slot of kind === 'routine' ? [r.slot] : r.slots) {
+    const oldKey = `${r.itemId}-${slot}-${kind === 'routine' ? 'r' : 'c'}-${id}`;
+    const target = next && next(slot);
+    if (target) moveLogs(oldKey, target, from);
+    moveToppings(oldKey, target, from);
+  }
+}
+// 이미 먹인 기록을 옮기지 않으면 같은 약이 미체크로 다시 나타나 두 번 먹일 수 있다
+function moveLogs(oldKey, target, from) {
+  for (const { id, ts, by, ...l } of C.rows(S.index(), 'log')) {
+    if (l.key !== oldKey || l.date < from) continue;
+    S.del(id);
+    S.put(`log:${l.date}:${target.key}`, 'log', { ...l, key: target.key, slot: target.slot, ...(target.parent && { parent: target.parent }) });
+  }
+}
+function moveToppings(oldKey, target, from) {
+  const x = S.index();
+  for (const { id, ts, by, ...t } of C.rows(x, 'routine')) {
+    if (t.parent !== oldKey || (t.to && t.to < from)) continue;
+    const start = t.from > from ? t.from : from;
+    const newId = uid('routine');
+    endRoutine('routine', id, start, target && (() => ({ key: `${t.itemId}-${target.slot}-r-${newId}`, slot: target.slot, parent: target.key })));
+    if (target) S.put(newId, 'routine', { ...t, slot: target.slot, parent: target.key, from: start });
+  }
+  for (const { id, ts, by, ...t } of C.rows(x, 'once')) {
+    if (t.parent !== oldKey || t.date < from) continue;
+    if (target) {
+      S.put(id, 'once', { ...t, slot: target.slot, parent: target.key });
+      moveLogs(id, { key: id, slot: target.slot, parent: target.key }, t.date);
+    } else S.del(id);
+  }
+}
+
+function ics() {
+  const stamp = d => d.replace(/-/g, '');
+  const text = s => String(s).replace(/([\\;,])/g, '\\$1');
+  const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//dogcare//KO'];
+  const ev = (id, start, title) => out.push('BEGIN:VEVENT', `UID:${id}@dogcare`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`, start,
+    `SUMMARY:${text(title)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${text(title)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
+  for (let i = 0; i < 30; i++) {
+    const d = C.addDays(today, i);
+    const es = C.dayEntries(X, d, today);
+    for (const s of C.slots(X)) {
+      const names = es.filter(e => e.slot === s.key && !e.log).map(e => e.name);
+      if (names.length) ev(`${d}-${s.key}`, `DTSTART:${stamp(d)}T${s.time.replace(':', '')}00`, `${s.name}: ${names.join(', ')}`);
+    }
+  }
+  const h = C.hospitalVisit(X, today);
+  if (h) ev('hospital', `DTSTART:${stamp(h.date)}T090000`, '병원 방문 (약 받기)');
+  return [...out, 'END:VCALENDAR'].join('\r\n');
+}
+
+// 초대 링크로 들어온 경우 참여 창 열기
+function inviteJoin() {
+  if (S.cloudReady && !S.state.family && location.hash.startsWith('#join=')) setTimeout(() => actions.join(), 0);
+}
+
+function askName() {
+  openDialog(`<h2>누구신가요?</h2><p class="muted">기록에 표시할 이름이에요.</p>${field('이름 (예: 엄마, 아빠)', 'name', S.state.name, 'required maxlength="10"')}`,
+    f => { S.state.name = f.name.trim(); S.persist(); render(); inviteJoin(); });
+}
+
+document.addEventListener('click', async ev => {
+  const el = ev.target.closest('[data-a]');
+  if (!el) return;
+  try { await actions[el.dataset.a](el.dataset.v, el); }
+  catch (e) { alert(e.message); }
+  render();
+});
+document.addEventListener('submit', async ev => {
+  if (ev.target.id === 'health') {
+    ev.preventDefault();
+    S.put('health:' + ui.date, 'health', { date: ui.date, ...Object.fromEntries(new FormData(ev.target)) });
+    formDirty = false; document.activeElement?.blur(); render(); alert('저장했어요.');
+  }
+  if (ev.target.id === 'push') {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const prefs = Object.fromEntries(['meds', 'remind', 'stock', 'hospital'].map(k => [k, f.has(k)]));
+    try { await S.savePush(prefs); formDirty = false; alert('알림을 켰어요.'); } catch (e) { alert(e.message); }
+  }
+});
+for (const type of ['input', 'change']) $('#view').addEventListener(type, ev => { if (ev.target.closest('form')) formDirty = true; });
+$('#dlg').addEventListener('close', () => render());
+$('#dlg').addEventListener('change', ev => {
+  if (ev.target.name !== 'type') return;
+  $('#qty').hidden = noQty(ev.target.value);
+  $('#pack').hidden = ev.target.value !== 'fluid';
+});
+
+S.onChange(render);
+render();
+if (!S.state.name) askName(); else inviteJoin();
+S.connect();
+setInterval(render, 60000);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
