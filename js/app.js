@@ -119,7 +119,7 @@ function groupRow(g, slot, list, inSlot, ready) {
       const list = inSlot.filter(e => !e.parent || !inSlot.some(p => p.key === e.parent));
       const open = ui.addSlot === s.key;
       const removing = ui.rem === `${ui.date}|${s.key}`;
-      return `<section class="card slot"><div class="row between"><h2>${esc(s.name)} <span class="muted">${list.filter(e => e.log).length}/${list.length}</span></h2>
+      return `<section class="card slot ${s.key}"><div class="row between"><h2>${{ morning: '🌅', noon: '☀️', evening: '🌙' }[s.key] || ''} ${esc(s.name)} <span class="muted">${list.filter(e => e.log).length}/${list.length}</span></h2>
         <span>${inSlot.length ? `<button data-a="rem" data-v="${s.key}" class="${removing ? 'on' : ''}">${removing ? '닫기' : '삭제'}</button>` : ''}
         <button data-a="add" data-v="${s.key}" class="${open ? 'on' : ''}">${open ? '닫기' : '+ 추가'}</button></span></div>
         ${removing ? `<div class="addpanel"><div class="row"><button data-a="remscope" data-v="0" class="${ui.remAll ? '' : 'on'}">오늘만</button>
