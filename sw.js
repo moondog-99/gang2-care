@@ -8,7 +8,9 @@ self.addEventListener('activate', e => e.waitUntil(clients.claim()));
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || !(url.origin === location.origin || url.host === 'esm.sh')) return;
-  e.respondWith(fetch(e.request).then(res => {
+  // 휴대폰에 10분 저장된 옛 파일을 쓰지 않도록, 우리 파일은 바뀌었는지 매번 서버에 확인한다
+  const net = url.origin === location.origin ? fetch(e.request.url, { cache: 'no-cache' }) : fetch(e.request);
+  e.respondWith(net.then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
     return res;
   }).catch(() => caches.match(e.request, { ignoreSearch: true })));
