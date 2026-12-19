@@ -57,7 +57,16 @@ nav { position:fixed; left:0; right:0; bottom:0; display:flex; background:#fff; 
 nav button { flex:1; border:0; border-radius:0; min-height:58px; font-size:13px; line-height:1.4; padding:4px 0; }
 nav button.on { background:#dcefe9; color:var(--main); }
 .cal { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:3px; text-align:center; }
-.cal button { min-height:74px; padding:2px; border-radius:8px; font-size:15px; line-height:1.4; }
+.cal button { min-height:50px; padding:1px; border-radius:8px; font-size:13px; line-height:1.15; }
+.calpage > .row:first-child button { min-height:36px; }
+.calpage h1 { font-size:18px; margin:0; }
+.calpage > .row:first-child { margin-bottom:4px; }
+.calpage .legend { font-size:12px; margin:6px 0 4px; }
+.calpage .card { padding:8px 12px; margin:6px 0; font-size:14px; }
+.calpage .card h2 { font-size:16px; margin:0 0 2px; }
+.calpage .card .entry { flex-wrap:nowrap; gap:6px; padding:4px 0; }
+.calpage .card .muted, .calpage > .row .muted { font-size:12px; }
+.calpage button.small { min-height:34px; font-size:14px; padding:0 10px; }
 .cal button.today { border-color:var(--main); border-width:3px; }
 .cal button.picked { background:#fdecea; border-color:var(--warn); border-width:3px; }
 .cal .out { visibility:hidden; }
@@ -67,3 +76,11 @@ dialog::backdrop { background:#0007; }
 table { width:100%; border-collapse:collapse; font-size:14px; }
 td, th { border:1px solid var(--line); padding:4px 6px; text-align:left; vertical-align:top; }
 @media print { nav, #banners, .noprint { display:none !important; } body { background:#fff; font-size:13px; } main { max-width:none; padding:0; } .card { box-shadow:none; padding:0; } }
+/* 추가 창은 체크 목록과 같은 크기 */
+.addpanel { padding-bottom:6px; }
+.addpanel .row { gap:6px; margin-top:6px; }
+.addpanel button { min-height:34px; padding:0 10px; font-size:15px; border-radius:8px; }
+/* 매일 루틴 고르기 */
+.pickrow { display:flex; align-items:center; gap:8px; width:100%; min-height:40px; padding:4px 0; border:0; border-top:1px solid #ebe8e0; border-radius:0; background:none; text-align:left; font-size:15px; }
+.pickrow .box { flex:none; width:24px; height:24px; border:2px solid #8f9892; border-radius:6px; line-height:20px; text-align:center; font-size:16px; }
+.pickrow[aria-pressed=true] .box { background:var(--main); border-color:var(--main); color:#fff; }
