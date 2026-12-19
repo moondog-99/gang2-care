@@ -68,7 +68,7 @@ function banners() {
 
 // ---------- 체크리스트 ----------
 const CAN_TOP = ['food', 'pre', 'post', 'powder']; // 토핑을 섞을 수 있는 종류
-const TOPPING_ONLY = ['cheese', 'sweetpotato', 'chicken']; // "+ 토핑" 으로만 넣는 항목
+const TOPPING_ONLY = ['cheese', 'sweetpotato', 'chicken', 'can']; // "+ 토핑" 으로만 넣는 항목
 function entryHtml(e, tops) {
   const l = e.log;
   const k = esc(e.key);
@@ -93,18 +93,31 @@ function eyeReadyAt(es) { // 아직 10분이 안 지났으면 넣어도 되는 �
   const last = Math.max(-1, ...es.filter(e => e.type === 'eye' && e.log?.status === 'done').map(e => toMin(e.log.at)));
   return last >= 0 && toMin(nowTime()) < last + EYE_GAP ? toTime(last + EYE_GAP) : '';
 }
-const eyeLabel = n => n.replace(/^안약\s*/, '') || n;
-function eyeRow(eyes, slot, all) {
-  const sorted = [...eyes].sort((a, b) => eyeLabel(a.name).localeCompare(eyeLabel(b.name), 'ko', { numeric: true }));
-  const next = sorted.find(e => !e.log);
-  const ready = eyeReadyAt(all);
-  return `<div class="entry line eyes"><b>안약</b><div class="drops">${sorted.map(e => {
-    const l = e.log;
-    return `<div class="drop"><button class="check ${l?.status || ''}" data-a="check" data-k="${esc(e.key)}" aria-label="${esc(e.name)} ${l ? '체크 취소' : '완료'}">${l?.status === 'missed' ? '✕' : esc(eyeLabel(e.name))}</button>
-      <small>${l ? esc(l.at) : e === next && ready ? `${ready}부터` : ''}</small></div>`;
-  }).join('')}</div><button class="more" data-a="eyemore" data-v="${slot}" aria-label="안약 못 먹음, 빼기, 시각">⋯</button></div>`;
+// 약(식전·식후·가루)과 안약은 각각 한 줄에 동그라미로 모은다
+const GROUPS = {
+  med: { title: '약', types: C.FIXED_TYPES, label: n => n.replace(/약$/, '') || n },
+  eye: { title: '안약', types: ['eye'], label: n => n.replace(/^안약\s*/, '') || n },
+};
+const groupOf = e => Object.keys(GROUPS).find(g => GROUPS[g].types.includes(e.type));
+function groupEntries(g, es) {
+  const order = e => g === 'med' ? C.FIXED_TYPES.indexOf(e.type) : 0;
+  return es.filter(e => groupOf(e) === g).sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name, 'ko', { numeric: true }));
 }
-function todayView() {
+function groupRow(g, slot, list, inSlot, all) {
+  const items = groupEntries(g, list);
+  const { title, label } = GROUPS[g];
+  const next = items.find(e => !e.log);
+  const ready = g === 'eye' ? eyeReadyAt(all) : '';
+  return `<div class="entry line group ${g}"><b>${title}</b><div class="drops">${items.map(e => {
+    const l = e.log, k = esc(e.key);
+    const by = l ? X.byId.get(`log:${ui.date}:${e.key}`)?.by : '';
+    const tops = inSlot.filter(t => t.parent === e.key);
+    return `<div class="drop"><button class="check ${l?.status || ''}" data-a="check" data-k="${k}" aria-label="${esc(e.name)} ${l ? '체크 취소' : '완료'}">${l?.status === 'missed' ? '✕' : esc(label(e.name))}</button>
+      <small>${l ? `${esc(l.at)} ${esc(by)}${l.status === 'done' ? '' : '<br>못 먹음'}` : e === next && ready ? `${ready}부터` : ''}</small>
+      <span class="tops">${tops.map(t => `<span>${esc(t.name)}</span>`).join('')}</span>
+      ${!l && CAN_TOP.includes(e.type) ? `<button class="addtop" data-a="topping" data-k="${k}">+ 토핑</button>` : ''}</div>`;
+  }).join('')}</div><button class="more" data-a="groupmore" data-v="${slot}" data-g="${g}" aria-label="${title} 못 먹음, 빼기, 시각">⋯</button></div>`;
+}function todayView() {
   const es = C.dayEntries(X, ui.date, today);
   return `<div class="row between"><button data-a="day" data-v="-1" aria-label="전날">◀</button>
     <h1>${md(ui.date)}${ui.date === today ? ' 오늘' : ''}</h1><button data-a="day" data-v="1" aria-label="다음날">▶</button></div>
@@ -119,8 +132,11 @@ function todayView() {
           <button data-a="repeat" data-v="1" class="${ui.repeat ? 'on' : ''}">이 날부터 매일</button></div>
           <p class="muted">누를 때마다 하나씩 추가돼요.</p>
           <div class="row">${C.items(X).filter(i => !TOPPING_ONLY.includes(i.key)).map(i => `<button data-a="pick" data-v="${i.key}">${esc(i.name)}</button>`).join('')}</div>` : ''}
-        ${list.map(e => e.type !== 'eye' ? entryHtml(e, inSlot.filter(t => t.parent === e.key))
-          : e === list.find(x => x.type === 'eye') ? eyeRow(list.filter(x => x.type === 'eye'), s.key, es) : '').join('')}</section>`;
+        ${list.map(e => {
+          const g = groupOf(e);
+          if (!g) return entryHtml(e, inSlot.filter(t => t.parent === e.key));
+          return e === list.find(x => groupOf(x) === g) ? groupRow(g, s.key, list, inSlot, es) : '';
+        }).join('')}</section>`;
     }).join('')}`;
 }
 
@@ -338,13 +354,17 @@ const actions = {
       ${toppingsOf(e).map(t => `<p><button type="button" data-a="remove" data-k="${esc(t.key)}">토핑 ${esc(t.name)} 빼기</button></p>`).join('')}
       <p><button type="button" class="danger" data-a="remove" data-k="${k}">이 항목 빼기</button></p>`);
   },
-  eyemore: v => {
-    const eyes = C.dayEntries(X, ui.date, today).filter(e => e.slot === v && e.type === 'eye');
-    openDialog(`<h2>안약</h2>${eyes.map(e => `<div class="row between" style="margin:8px 0"><b>${esc(e.name)}</b><span class="row">${e.log
-      ? `<button type="button" data-a="time" data-k="${esc(e.key)}">${esc(e.log.at)} 수정</button>`
-      : `<button type="button" data-a="missed" data-k="${esc(e.key)}">못 먹음</button><button type="button" class="danger" data-a="remove" data-k="${esc(e.key)}">빼기</button>`}</span></div>`).join('')}`);
-  },
-  remove: (_, el) => {
+  groupmore: (v, el) => {
+    const g = el.dataset.g;
+    const all = C.dayEntries(X, ui.date, today);
+    openDialog(`<h2>${GROUPS[g].title}</h2>${groupEntries(g, all.filter(e => e.slot === v)).map(e => {
+      const k = esc(e.key);
+      return `<div class="row between" style="margin:8px 0"><b>${esc(e.name)}</b><span class="row">${e.log
+        ? `<button type="button" data-a="time" data-k="${k}">${esc(e.log.at)} 수정</button>`
+        : `<button type="button" data-a="missed" data-k="${k}">못 먹음</button><button type="button" class="danger" data-a="remove" data-k="${k}">빼기</button>`}</span></div>
+        ${e.log ? '' : all.filter(t => t.parent === e.key).map(t => `<p><button type="button" data-a="remove" data-k="${esc(t.key)}">토핑 ${esc(t.name)} 빼기</button></p>`).join('')}`;
+    }).join('')}`);
+  },  remove: (_, el) => {
     const e = entry(el.dataset.k);
     const kids = toppingsOf(e);
     const note = kids.length ? `<p>붙어 있는 ${kids.map(t => esc(t.name)).join(', ')}도 함께 빠져요.</p>` : '';
