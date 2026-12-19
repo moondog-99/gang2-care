@@ -34,6 +34,13 @@ function banners() {
   if (!S.net.online) b('amber', '인터넷이 끊겼어요. 다른 가족의 기록이 안 보일 수 있으니 약을 주기 전에 확인하세요.');
   else if (S.state.family && !S.net.connected) b('amber', '가족 공유에 연결 중이에요. 다른 가족의 기록이 안 보일 수 있어요.');
   if (S.net.error) b('amber', '저장 문제: ' + esc(S.net.error));
+  // 어제 체크도 "못 먹음"도 남기지 않은 항목. 누르면 어제 화면으로 간다
+  if (ui.tab === 'today' && ui.date === today) {
+    const y = C.addDays(today, -1);
+    const slots = C.slots(X);
+    const left = slots.flatMap(s => C.dayEntries(X, y, today).filter(e => e.slot === s.key && !e.parent && !e.log).map(e => `${s.name} ${e.name}`));
+    if (left.length) out.push(`<button class="banner amber" data-a="open" data-v="${y}">어제 체크 안 됨: ${esc(left.slice(0, 2).join(', '))}${left.length > 2 ? ` 외 ${left.length - 2}개` : ''} ▶</button>`);
+  }
   for (const c of C.cyclesOn(X, today, today)) {
     const name = esc(C.item(X, c.cycle.itemId)?.name);
     if (c.status === 'pending') {
@@ -72,13 +79,20 @@ const TOPPING_ONLY = ['cheese', 'sweetpotato', 'chicken', 'can']; // "+ 토핑" 
 // 체크 화면의 모든 줄은 같은 틀을 쓴다: 이름 | 동그라미 칸 3개 | ⋯ (동그라미가 세로로 나란히 선다)
 const chips = tops => tops.length ? `<span class="tops">${tops.map(t => `<span>${esc(t.name)}</span>`).join('')}</span>` : '';
 const addTop = e => !e.log && CAN_TOP.includes(e.type) ? `<button class="addtop" data-a="topping" data-k="${esc(e.key)}">+ 토핑</button>` : '';
-const checkBtn = (e, text) => `<button class="check ${e.log?.status || ''}" data-a="check" data-k="${esc(e.key)}" aria-label="${esc(e.name)} ${e.log ? '체크 취소' : '완료'}">${text}</button>`;
+const checkBtn = (e, text, locked) => `<button class="check ${e.log?.status || ''}" data-a="check" data-k="${esc(e.key)}" aria-label="${esc(e.name)} ${e.log ? '체크 취소' : '완료'}"${locked ? ' disabled' : ''}>${text}</button>`;
+// 순서 잠금: 같은 시간대의 첫 안약을 먼저 체크해야 나머지 안약을 체크할 수 있다.
+// '못 먹음'으로 남긴 것도 처리한 것으로 본다
+function isLocked(e) {
+  if (e.log || e.type !== 'eye') return false;
+  const first = groupEntries('eye', C.dayEntries(X, ui.date, today).filter(x => x.slot === e.slot))[0];
+  return !!first && first.key !== e.key && !first.log;
+}
 // 모든 줄은 같은 구조: 네모 체크박스 · 이름, 그 아래에 토핑·시각. 끝에는 ⋯ 자리
 function cell(e, tops, ready) {
   const l = e.log;
   const rec = l ? X.byId.get(`log:${ui.date}:${e.key}`) : null;
   const why = l && l.status !== 'done' ? `<span class="why">못 먹음(${esc(l.reason)})${l.note ? ' · ' + esc(l.note) : ''}</span>` : '';
-  return `<div class="cell${tops.length ? ' topped' : ''}">${checkBtn(e, l ? (l.status === 'done' ? '✓' : '✕') : '')}
+  return `<div class="cell${tops.length ? ' topped' : ''}">${checkBtn(e, l ? (l.status === 'done' ? '✓' : '✕') : '', isLocked(e))}
     <div class="info"><div class="nameline"><b>${esc(e.name)}</b>${chips(tops)}</div><div class="sub">${addTop(e)}${why}${ready ? `<span>${ready}부터</span>` : ''}
       ${l ? `<button class="when" data-a="time" data-k="${esc(e.key)}">${esc(l.at)} ${esc(rec?.by)}</button>` : ''}</div></div></div>`;
 }
@@ -294,7 +308,35 @@ function download(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+// 되돌리기: 지우거나 빼거나 체크를 푼 것을 최근 것부터 하나씩 원래대로 돌린다. 닫기 전까지 남는다
+const toast = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'undo', hidden: true }));
+let undoStack = [];
+function showUndo() {
+  const top = undoStack.at(-1);
+  toast.hidden = !top;
+  if (top) toast.innerHTML = `<span>${esc(top.text)}</span><span class="row"><button data-a="undo">되돌리기</button><button data-a="undoclose" aria-label="닫기">✕</button></span>`;
+}
+function undoable(text, change) {
+  const before = { ...S.state.records };
+  change();
+  const changes = Object.values(S.state.records).filter(r => before[r.id] !== r).map(r => ({ id: r.id, ts: r.ts, prev: before[r.id] }));
+  if (!changes.length) return;
+  undoStack = [...undoStack.slice(-19), { text, changes }]; // 최근 20번까지
+  showUndo();
+}
+
 const actions = {
+  // 그 사이에 다시 체크했거나 다른 가족이 바꾼 기록은 건드리지 않는다
+  undo: () => {
+    for (const { id, ts, prev } of undoStack.pop()?.changes || []) {
+      if (S.state.records[id]?.ts !== ts) continue;
+      if (prev) S.put(id, prev.kind, prev.data, prev.deleted, prev.by); else S.del(id);
+      // 같은 기록을 그 전에도 바꿨다면 이어서 되돌릴 수 있게 맞춰 둔다
+      for (const step of undoStack) for (const c of step.changes) if (c.id === id && c.ts === prev?.ts) c.ts = S.state.records[id].ts;
+    }
+    showUndo();
+  },
+  undoclose: () => { undoStack = []; showUndo(); },
   close: () => $('#dlg').close(),
   warnings: () => { ui.showWarnings = !ui.showWarnings; },
   names: () => { ui.showNames = !ui.showNames; },
@@ -309,13 +351,15 @@ const actions = {
   // 고른 날부터 이후의 체크 목록을 모두 지운다. 매일 항목과 가루약 주기는 전날에서 끝나고 지난 기록은 남는다
   wipe: () => {
     const from = ui.picking;
-    if (!from || !confirm(`${md(from)}부터의 체크 목록을 모두 지울까요?\n매일 등록한 항목과 가루약 주기도 끝나요.\n그날부터의 체크 기록도 지워지고 되돌릴 수 없어요.`)) return;
+    if (!from || !confirm(`${md(from)}부터의 체크 목록을 모두 지울까요?\n매일 등록한 항목과 가루약 주기도 끝나요.\n그날부터의 체크 기록도 지워져요.`)) return;
     S.onChange(() => {});
-    for (const kind of ['log', 'once']) for (const r of C.rows(S.index(), kind)) if (r.date >= from) S.del(r.id);
-    for (const kind of ['routine', 'cycle']) for (const { id } of C.rows(S.index(), kind)) {
-      const r = C.get(S.index(), id);
-      if (r && !(r.to && r.to < from)) endRoutine(kind, id, from);
-    }
+    undoable(`${md(from)}부터 삭제했어요`, () => {
+      for (const kind of ['log', 'once']) for (const r of C.rows(S.index(), kind)) if (r.date >= from) S.del(r.id);
+      for (const kind of ['routine', 'cycle']) for (const { id } of C.rows(S.index(), kind)) {
+        const r = C.get(S.index(), id);
+        if (r && !(r.to && r.to < from)) endRoutine(kind, id, from);
+      }
+    });
     ui.picking = null;
     S.onChange(render);
   },
@@ -331,14 +375,16 @@ const actions = {
     const list = es.filter(e => ui.rems.has(e.key) || ui.rems.has(e.parent)).sort((a, b) => !!b.parent - !!a.parent);
     if (!list.length) return;
     S.onChange(() => {});
-    for (const e of list) {
-      if (e.log) S.del(`log:${ui.date}:${e.key}`);
-      if (e.onceId) S.del(e.onceId);
-      else if (e.source === 'daily' && ui.remAll) {
-        const r = C.get(S.index(), e.routineId);
-        if (r && !(r.to && r.to < ui.date)) endRoutine('routine', e.routineId, ui.date);
-      } else if (e.source === 'daily' || e.source === 'cycle') S.put(`skip:${ui.date}:${e.key}`, 'skip', {});
-    }
+    undoable(`${list.length}개 삭제했어요`, () => {
+      for (const e of list) {
+        if (e.log) S.del(`log:${ui.date}:${e.key}`);
+        if (e.onceId) S.del(e.onceId);
+        else if (e.source === 'daily' && ui.remAll) {
+          const r = C.get(S.index(), e.routineId);
+          if (r && !(r.to && r.to < ui.date)) endRoutine('routine', e.routineId, ui.date);
+        } else if (e.source === 'daily' || e.source === 'cycle') S.put(`skip:${ui.date}:${e.key}`, 'skip', {});
+      }
+    });
     ui.rem = null;
     ui.rems.clear();
     S.onChange(render);
@@ -361,7 +407,7 @@ const actions = {
   check: (_, el) => {
     const e = entry(el.dataset.k);
     if (e.log) {
-      for (const x of [e, ...toppingsOf(e)]) S.del(logId(x.key));
+      undoable(`${e.name} 체크를 풀었어요`,() => { for (const x of [e, ...toppingsOf(e)]) S.del(logId(x.key)); });
     } else {
       for (const x of [e, ...toppingsOf(e)]) saveLog(x);
     }
@@ -405,12 +451,17 @@ const actions = {
     const kids = toppingsOf(e);
     const note = kids.length ? `<p>붙어 있는 ${kids.map(t => esc(t.name)).join(', ')}도 함께 빠져요.</p>` : '';
     if (e.source === 'once') {
-      for (const t of kids) if (t.onceId) S.del(t.onceId);
-      S.del(e.onceId); return;
+      undoable(`${e.name} 뺐어요`, () => {
+        for (const t of kids) if (t.onceId) S.del(t.onceId);
+        S.del(e.onceId);
+      });
+      return;
     }
     openDialog(`<h2>${esc(e.name)} 빼기</h2>${note}${select('범위', 'scope', e.source === 'daily' ? [['day', '오늘만'], ['all', '매일']] : [['day', '오늘만']])}`, f => {
-      if (f.scope === 'day') S.put(`skip:${ui.date}:${e.key}`, 'skip', {});
-      else endRoutine('routine', e.routineId, ui.date);
+      undoable(`${e.name} 뺐어요`, () => {
+        if (f.scope === 'day') S.put(`skip:${ui.date}:${e.key}`, 'skip', {});
+        else endRoutine('routine', e.routineId, ui.date);
+      });
     });
   },
   topping: (_, el) => {
@@ -453,8 +504,11 @@ const actions = {
     });
   },
   itemdel: v => {
-    for (const kind of ['routine', 'cycle']) C.rows(X, kind).filter(r => r.itemId === v).forEach(r => endRoutine(kind, r.id, today));
-    S.del('item:' + v); $('#dlg').close();
+    undoable('항목을 삭제했어요', () => {
+      for (const kind of ['routine', 'cycle']) C.rows(X, kind).filter(r => r.itemId === v).forEach(r => endRoutine(kind, r.id, today));
+      S.del('item:' + v);
+    });
+    $('#dlg').close();
   },
   stock: (v, el) => {
     const i = C.item(X, v), type = el.dataset.t;
@@ -478,11 +532,11 @@ const actions = {
   },
   // 오늘부터 주기를 없애고 지난 기록은 남긴다
   cycledel: v => {
-    endRoutine('cycle', v, today);
+    undoable('가루약 주기를 삭제했어요', () => endRoutine('cycle', v, today));
   },
   // 끝난 주기를 완전히 지워 달력의 가루·단약 표시를 없앤다 (체크한 기록은 남는다)
   cyclepurge: v => {
-    S.del(v);
+    undoable('지난 주기를 지웠어요', () => S.del(v));
   },
   holiday: () => {
     const s = C.settings(X);

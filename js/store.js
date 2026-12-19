@@ -15,9 +15,9 @@ export const persist = () => localStorage.setItem(KEY, JSON.stringify(state));
 export const index = () => C.index(Object.values(state.records));
 const changed = () => { persist(); listener(); };
 
-export function put(id, kind, data, deleted = false) {
+export function put(id, kind, data, deleted = false, by = state.name) { // by: 되돌릴 때 원래 기록한 사람을 지킨다
   const ts = Math.max(Date.now(), (state.records[id]?.ts || 0) + 1);
-  state.records[id] = { id, kind, data, ts, by: state.name, deleted };
+  state.records[id] = { id, kind, data, ts, by, deleted };
   state.dirty[id] = true;
   changed();
   flush();
