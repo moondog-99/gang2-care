@@ -33,6 +33,7 @@ label { display:block; margin:8px 0; }
 .cell { min-width:0; display:flex; align-items:flex-start; gap:8px; padding:9px 0 7px; }
 .task .check { position:relative; flex:none; width:24px; height:24px; min-height:24px; margin:0; border-radius:6px; font-size:16px; line-height:1; border:2px solid #8f9892; }
 .task .check::after { content:''; position:absolute; inset:-11px -8px; } /* 누르는 범위는 넓게 */
+.task .check:disabled { border-style:dashed; opacity:.45; }
 .task .check.done { border-color:var(--main); }
 .task .check.missed { border-color:var(--warn); }
 .task .info { min-width:0; }
@@ -87,3 +88,11 @@ td, th { border:1px solid var(--line); padding:4px 6px; text-align:left; vertica
 .addpanel { padding-bottom:6px; }
 .addpanel .row { gap:6px; margin-top:6px; }
 .addpanel button { min-height:34px; padding:0 10px; font-size:15px; border-radius:8px; }
+
+/* 되돌리기 알림 */
+#undo { position:fixed; left:10px; right:10px; bottom:calc(66px + env(safe-area-inset-bottom)); max-width:620px; margin:0 auto; display:flex; justify-content:space-between; align-items:center; gap:10px; padding:6px 8px 6px 14px; border-radius:10px; background:#2b302d; color:#fff; font-size:15px; box-shadow:0 2px 8px rgba(0,0,0,.25); }
+#undo[hidden] { display:none; }
+#undo .row { flex:none; flex-wrap:nowrap; gap:4px; }
+body:has(#undo:not([hidden])) main { padding-bottom:calc(140px + env(safe-area-inset-bottom)); }
+#undo button { flex:none; min-height:38px; padding:0 12px; font-weight:700; background:#fff; color:var(--main); border-color:#fff; }
+#undo button[data-a=undoclose] { background:none; color:#fff; border-color:transparent; }
