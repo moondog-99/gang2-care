@@ -78,8 +78,8 @@ function cell(e, tops, ready) {
   const l = e.log;
   const rec = l ? X.byId.get(`log:${ui.date}:${e.key}`) : null;
   const why = l && l.status !== 'done' ? `<span class="why">못 먹음(${esc(l.reason)})${l.note ? ' · ' + esc(l.note) : ''}</span>` : '';
-  return `<div class="cell">${checkBtn(e, l ? (l.status === 'done' ? '✓' : '✕') : '')}
-    <div class="info"><b>${esc(e.name)}</b><div class="sub">${chips(tops)}${addTop(e)}${why}${ready ? `<span>${ready}부터</span>` : ''}
+  return `<div class="cell${tops.length ? ' topped' : ''}">${checkBtn(e, l ? (l.status === 'done' ? '✓' : '✕') : '')}
+    <div class="info"><div class="nameline"><b>${esc(e.name)}</b>${chips(tops)}</div><div class="sub">${addTop(e)}${why}${ready ? `<span>${ready}부터</span>` : ''}
       ${l ? `<button class="when" data-a="time" data-k="${esc(e.key)}">${esc(l.at)} ${esc(rec?.by)}</button>` : ''}</div></div></div>`;
 }
 function entryHtml(e, tops) {
