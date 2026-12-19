@@ -59,7 +59,9 @@ nav button.on { background:#dcefe9; color:var(--main); }
 .cal { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:3px; text-align:center; }
 .cal button { min-height:74px; padding:2px; border-radius:8px; font-size:15px; line-height:1.4; }
 .cal button.today { border-color:var(--main); border-width:3px; }
+.cal button.picked { background:#fdecea; border-color:var(--warn); border-width:3px; }
 .cal .out { visibility:hidden; }
+button:disabled { opacity:.45; }
 dialog { border:0; border-radius:14px; padding:16px; width:min(520px, 92vw); max-height:88vh; }
 dialog::backdrop { background:#0007; }
 table { width:100%; border-collapse:collapse; font-size:14px; }
