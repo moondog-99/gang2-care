@@ -36,7 +36,12 @@ label { display:block; margin:8px 0; }
 .tops span { background:#f3ecd9; border-radius:8px; padding:2px 7px; font-size:14px; }
 button.addtop { min-height:32px; padding:0 8px; font-size:13px; border-style:dashed; }
 button.when { min-height:28px; padding:0 6px; font-size:13px; }
-.eyes b { flex:none; }
+.group > b { flex:none; min-width:30px; }
+.group { align-items:flex-start !important; }
+.group > b, .group > .more { margin-top:8px; }
+.med .drop { width:80px; }
+.drop .tops { display:flex; flex-wrap:wrap; justify-content:center; gap:3px; }
+.drop .addtop { margin-top:2px; }
 .drops { flex:1; display:flex; flex-wrap:wrap; gap:6px; }
 .drop { width:58px; text-align:center; line-height:1.2; }
 .drop small { display:block; font-size:12px; color:#5d645f; min-height:15px; }
