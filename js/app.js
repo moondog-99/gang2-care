@@ -168,7 +168,7 @@ function cycleCard() {
   const slotName = k => C.slots(X).find(s => s.key === k)?.name || k;
   return `<div class="card"><h2>가루약 단약 주기</h2>
     ${C.rows(X, 'cycle').filter(c => !c.to || c.to >= today).map(c => `<div class="entry"><div class="info"><b>${esc(C.item(X, c.itemId)?.name || '삭제한 항목')}</b><div class="muted">${md(c.from)}부터 · ${c.onDays}일 복용(${c.slots.map(slotName).join(', ')}) · 단약 ${c.offMin}~${c.offMax}일</div></div>
-      <button class="small" data-a="cycle" data-v="${c.id}">변경</button></div>`).join('') || '<button class="primary" data-a="cycle" data-v="">주기 설정하기</button>'}</div>`;
+      <button class="small" data-a="cycle" data-v="${c.id}">변경</button><button class="small danger" data-a="cycledel" data-v="${c.id}">삭제</button></div>`).join('') || '<button class="primary" data-a="cycle" data-v="">주기 설정하기</button>'}</div>`;
 }
 
 // ---------- 약·재고 ----------
@@ -461,6 +461,10 @@ const actions = {
       if (f.op !== 'stop') S.put(id, 'cycle', { itemId: f.itemId, amount: 1, slots,
         from: f.from, to: null, onDays: +f.onDays, offMin: +f.offMin, offMax: Math.max(+f.offMax, +f.offMin), guide: f.guide });
     });
+  },
+  // 오늘부터 주기를 없애고 지난 기록은 남긴다
+  cycledel: v => {
+    if (confirm('가루약 단약 주기를 삭제할까요?\n오늘부터 가루약이 체크 목록에 나오지 않아요. 지난 기록은 남습니다.')) endRoutine('cycle', v, today);
   },
   holiday: () => {
     const s = C.settings(X);
