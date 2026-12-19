@@ -638,3 +638,17 @@ purgeStock();
 S.connect().then(purgeStock);
 setInterval(render, 60000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+// 홈 화면 앱은 꺼지지 않고 이어지므로, 돌아올 때 게시된 파일이 바뀌었으면 새로 불러온다
+const version = () => Promise.all(['index.html', 'style.css', 'js/app.js', 'js/core.js', 'js/store.js']
+  .map(f => fetch(f, { method: 'HEAD', cache: 'no-store' }).then(r => r.ok ? r.headers.get('etag') || r.headers.get('last-modified') : '')))
+  .then(v => v.join(), () => ''); // 인터넷이 끊겨 있으면 확인하지 않는다
+let loaded = '';
+version().then(v => { loaded = v; });
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible') return;
+  const now = await version();
+  if (!loaded) loaded = now;
+  // 입력하던 내용이 있으면 다음에 돌아올 때 적용한다
+  else if (now && now !== loaded && !formDirty && !$('#dlg').open) location.reload();
+});
