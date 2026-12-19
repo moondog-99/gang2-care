@@ -9,7 +9,7 @@ const md = d => `${+d.slice(5, 7)}월 ${+d.slice(8)}일(${'일월화수목금토
 const when = n => n > 0 ? `${n}일 남음` : n === 0 ? '오늘' : `${-n}일 지남`;
 const TYPES = { pre: '식전약', post: '식후약', powder: '가루약', eye: '안약', fluid: '수액', food: '밥', topping: '토핑' };
 
-const ui = { tab: 'today', date: C.localDate(), month: C.localDate().slice(0, 7), addSlot: null, repeat: false, showWarnings: false, showRoutines: false, showNames: false, picking: null, picks: new Set(), sel: new Set() };
+const ui = { tab: 'today', date: C.localDate(), month: C.localDate().slice(0, 7), addSlot: null, repeat: false, showWarnings: false, showNames: false, picking: null, picks: new Set(), rem: null, remAll: false, rems: new Set() };
 let X, today;
 
 // ---------- 창 ----------
@@ -118,10 +118,17 @@ function groupRow(g, slot, list, inSlot, ready) {
       const inSlot = es.filter(e => e.slot === s.key);
       const list = inSlot.filter(e => !e.parent || !inSlot.some(p => p.key === e.parent));
       const open = ui.addSlot === s.key;
+      const removing = ui.rem === `${ui.date}|${s.key}`;
       return `<section class="card slot"><div class="row between"><h2>${esc(s.name)} <span class="muted">${list.filter(e => e.log).length}/${list.length}</span></h2>
-        <button data-a="add" data-v="${s.key}" class="${open ? 'on' : ''}">${open ? '닫기' : '+ 추가'}</button></div>
-        ${open ? `<div class="addpanel"><div class="row"><button data-a="repeat" data-v="0" class="${ui.repeat ? '' : 'on'}">이 날만</button>
-          <button data-a="repeat" data-v="1" class="${ui.repeat ? 'on' : ''}">이 날부터 매일</button></div>
+        <span>${inSlot.length ? `<button data-a="rem" data-v="${s.key}" class="${removing ? 'on' : ''}">${removing ? '닫기' : '삭제'}</button>` : ''}
+        <button data-a="add" data-v="${s.key}" class="${open ? 'on' : ''}">${open ? '닫기' : '+ 추가'}</button></span></div>
+        ${removing ? `<div class="addpanel"><div class="row"><button data-a="remscope" data-v="0" class="${ui.remAll ? '' : 'on'}">오늘만</button>
+          <button data-a="remscope" data-v="1" class="${ui.remAll ? 'on' : ''}">매일</button></div>
+          <div class="row">${inSlot.map(e => { const p = e.parent && inSlot.find(x => x.key === e.parent); const on = ui.rems.has(e.key);
+            return `<button data-a="rempick" data-v="${esc(e.key)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${on ? '✓ ' : ''}${esc(e.name)}${p ? ` (${esc(p.name)})` : ''}</button>`; }).join('')}</div>
+          <div class="row"><button class="danger" data-a="remsel" ${ui.rems.size ? '' : 'disabled'}>${ui.rems.size ? `${ui.rems.size}개 ` : ''}삭제</button></div></div>` : ''}
+        ${open ? `<div class="addpanel"><div class="row"><button data-a="repeat" data-v="0" class="${ui.repeat ? '' : 'on'}">오늘만</button>
+          <button data-a="repeat" data-v="1" class="${ui.repeat ? 'on' : ''}">매일</button></div>
           <div class="row">${C.items(X).filter(i => !TOPPING_ONLY.includes(i.key)).map(i => `<button data-a="pick" data-v="${i.key}" class="${ui.picks.has(i.key) ? 'on' : ''}" aria-pressed="${ui.picks.has(i.key)}">${ui.picks.has(i.key) ? '✓ ' : ''}${esc(i.name)}</button>`).join('')}</div>
           <div class="row"><button class="primary" data-a="addsel" ${ui.picks.size ? '' : 'disabled'}>${ui.picks.size ? `${ui.picks.size}개 ` : ''}추가</button></div></div>` : ''}
         ${list.map(e => {
@@ -184,9 +191,6 @@ function purgeStock() {
   }
 }
 function medsView() {
-  const slotName = k => C.slots(X).find(s => s.key === k)?.name || k;
-  const iname = k => esc(C.item(X, k)?.name || '삭제한 항목');
-  const routines = C.rows(X, 'routine').filter(r => !r.to || r.to >= today);
   return `<h1>약·재고</h1>
     <div class="card stocks">${C.items(X).filter(C.tracked).map(i => {
       const left = C.stockLeft(X, i.key);
@@ -196,14 +200,7 @@ function medsView() {
         <button class="small" data-a="stock" data-v="${i.key}" data-t="set">입력</button>${left === null ? '' : `<button class="small" data-a="stock" data-v="${i.key}" data-t="add" aria-label="${esc(i.name)} 더 받았어요">+</button>`}</div>`;
     }).join('')}
       <p class="muted">입력: 지금 남은 양 · +: 새로 받은 양</p></div>
-    <button data-a="item" data-v="" class="primary">+ 새 항목 만들기</button>
-
-    <div class="card"><button class="fold" data-a="routines" aria-expanded="${ui.showRoutines}">${ui.showRoutines ? '▼' : '▶'} 매일 루틴 (${routines.length}개)</button>
-      ${!ui.showRoutines ? '' : !routines.length ? '<p class="muted">없어요. 체크리스트에서 "이 날부터 매일"로 추가하세요.</p>' : `
-        <div class="row"><button class="small" data-a="rall">${routines.every(r => ui.sel.has(r.id)) ? '모두 해제' : '모두 선택'}</button>
-          <button class="small danger" data-a="rdel" ${ui.sel.size ? '' : 'disabled'}>${ui.sel.size ? `${ui.sel.size}개 ` : ''}삭제</button></div>
-        ${C.slots(X).flatMap(s => routines.filter(r => r.slot === s.key)).map(r => `<button class="pickrow" data-a="rsel" data-v="${r.id}" aria-pressed="${ui.sel.has(r.id)}">
-          <span class="box">${ui.sel.has(r.id) ? '✓' : ''}</span><span>${slotName(r.slot)} · <b>${iname(r.itemId)}</b>${r.parent ? ` <span class="muted">(${iname(r.parent.split('-')[0])}에 섞기)</span>` : ''}${r.from > today ? ` <span class="muted">${md(r.from)}부터</span>` : ''}</span></button>`).join('')}`}</div>`;
+    <button data-a="item" data-v="" class="primary">+ 새 항목 만들기</button>`;
 }
 
 // ---------- 건강 ----------
@@ -307,9 +304,8 @@ function download(name, text, type) {
 const actions = {
   close: () => $('#dlg').close(),
   warnings: () => { ui.showWarnings = !ui.showWarnings; },
-  routines: () => { ui.showRoutines = !ui.showRoutines; },
   names: () => { ui.showNames = !ui.showNames; },
-  tab: v => { ui.tab = v; ui.picking = null; ui.sel.clear(); scrollTo(0, 0); },
+  tab: v => { ui.tab = v; ui.picking = null; scrollTo(0, 0); },
   day: v => { ui.date = C.addDays(ui.date, +v); },
   gotoday: () => { ui.date = today; },
   open: v => {
@@ -331,7 +327,29 @@ const actions = {
     S.onChange(render);
   },
   month: v => { const d = new Date(ui.month + '-15T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + +v); ui.month = d.toISOString().slice(0, 7); },
-  add: v => { ui.addSlot = ui.addSlot === v ? null : v; ui.picks.clear(); },
+  add: v => { ui.addSlot = ui.addSlot === v ? null : v; ui.picks.clear(); ui.rem = null; },
+  // 삭제 창은 날짜까지 기억해서 다른 날로 넘어가면 닫힌다. 열 때마다 "오늘만"부터
+  rem: v => { const id = `${ui.date}|${v}`; ui.rem = ui.rem === id ? null : id; ui.remAll = false; ui.rems.clear(); ui.addSlot = null; },
+  remscope: v => { ui.remAll = v === '1'; },
+  rempick: v => { if (!ui.rems.delete(v)) ui.rems.add(v); },
+  remsel: () => {
+    const es = C.dayEntries(X, ui.date, today);
+    // 붙어 있는 토핑도 함께 빠진다. 토핑부터 처리한다
+    const list = es.filter(e => ui.rems.has(e.key) || ui.rems.has(e.parent)).sort((a, b) => !!b.parent - !!a.parent);
+    if (!list.length) return;
+    S.onChange(() => {});
+    for (const e of list) {
+      if (e.log) S.del(`log:${ui.date}:${e.key}`);
+      if (e.onceId) S.del(e.onceId);
+      else if (e.source === 'daily' && ui.remAll) {
+        const r = C.get(S.index(), e.routineId);
+        if (r && !(r.to && r.to < ui.date)) endRoutine('routine', e.routineId, ui.date);
+      } else if (e.source === 'daily' || e.source === 'cycle') S.put(`skip:${ui.date}:${e.key}`, 'skip', {});
+    }
+    ui.rem = null;
+    ui.rems.clear();
+    S.onChange(render);
+  },
   repeat: v => { ui.repeat = v === '1'; },
   pick: v => { if (!ui.picks.delete(v)) ui.picks.add(v); },
   addsel: () => {
@@ -350,13 +368,8 @@ const actions = {
   check: (_, el) => {
     const e = entry(el.dataset.k);
     if (e.log) {
-      const by = X.byId.get(logId(e.key)).by;
-      if (by !== S.state.name && !confirm(`${by || '다른 가족'}님이 기록한 항목이에요. 취소할까요?`)) return;
       for (const x of [e, ...toppingsOf(e)]) S.del(logId(x.key));
     } else {
-      if (ui.date > today && !confirm('아직 오지 않은 날짜예요. 완료로 표시할까요?')) return;
-      const ready = e.type === 'eye' && eyeReadyAt(C.dayEntries(X, ui.date, today));
-      if (ready && !confirm(`앞 안약을 넣고 10분이 안 됐어요. (${ready}부터) 그래도 완료로 표시할까요?`)) return;
       for (const x of [e, ...toppingsOf(e)]) saveLog(x);
     }
   },
@@ -399,12 +412,10 @@ const actions = {
     const kids = toppingsOf(e);
     const note = kids.length ? `<p>붙어 있는 ${kids.map(t => esc(t.name)).join(', ')}도 함께 빠져요.</p>` : '';
     if (e.source === 'once') {
-      const more = kids.length ? `\n붙어 있는 ${kids.map(t => t.name).join(', ')}도 함께 빠져요.` : '';
-      if (!confirm(`${e.name}을(를) 뺄까요?${more}`)) return;
       for (const t of kids) if (t.onceId) S.del(t.onceId);
       S.del(e.onceId); return;
     }
-    openDialog(`<h2>${esc(e.name)} 빼기</h2>${note}${select('범위', 'scope', e.source === 'daily' ? [['day', '이 날만'], ['all', '이 날부터 계속']] : [['day', '이 날만']])}`, f => {
+    openDialog(`<h2>${esc(e.name)} 빼기</h2>${note}${select('범위', 'scope', e.source === 'daily' ? [['day', '오늘만'], ['all', '매일']] : [['day', '오늘만']])}`, f => {
       if (f.scope === 'day') S.put(`skip:${ui.date}:${e.key}`, 'skip', {});
       else endRoutine('routine', e.routineId, ui.date);
     });
@@ -449,7 +460,6 @@ const actions = {
     });
   },
   itemdel: v => {
-    if (!confirm('항목을 삭제할까요? 지난 기록은 남습니다.')) return;
     for (const kind of ['routine', 'cycle']) C.rows(X, kind).filter(r => r.itemId === v).forEach(r => endRoutine(kind, r.id, today));
     S.del('item:' + v); $('#dlg').close();
   },
@@ -457,21 +467,6 @@ const actions = {
     const i = C.item(X, v), type = el.dataset.t;
     openDialog(`<h2>${esc(i.name)} ${type === 'set' ? '지금 남은 양' : '새로 받은 양'}</h2>${packSize(i) ? `<p class="muted">1팩은 ${packSize(i)}mL예요. 반쯤 쓴 팩은 0.5로 적어주세요.</p>` : ''}${field(packSize(i) ? '팩 수' : `양(${esc(i.unit)})`, 'qty', '', NUM + ' required')}`,
       f => S.put(uid('stock'), 'stock', { itemId: v, type, qty: +f.qty * (packSize(i) || 1), at: Date.now() }));
-  },
-  rsel: v => { if (!ui.sel.delete(v)) ui.sel.add(v); },
-  // 모두 골라져 있으면 해제, 아니면 모두 선택
-  rall: () => {
-    const ids = C.rows(X, 'routine').filter(r => !r.to || r.to >= today).map(r => r.id);
-    ui.sel = new Set(ids.every(id => ui.sel.has(id)) ? [] : ids);
-  },
-  // 오늘부터 빼고 지난 기록은 남긴다. 붙어 있던 토핑도 함께 빠진다
-  rdel: () => {
-    if (!ui.sel.size || !confirm(`고른 ${ui.sel.size}개를 매일 루틴에서 삭제할까요?\n오늘부터 체크 목록에 나오지 않아요. 붙어 있는 토핑도 함께 빠지고, 지난 기록은 남아요.`)) return;
-    for (const id of ui.sel) {
-      const r = C.get(S.index(), id);
-      if (r && !(r.to && r.to < today)) endRoutine('routine', id, today);
-    }
-    ui.sel.clear();
   },
   cycle: v => {
     const c = v ? C.get(X, v) : { itemId: 'powder', amount: 1, slots: ['morning', 'evening'], onDays: 2, offMin: 2, offMax: 3, guide: '' };
@@ -490,11 +485,11 @@ const actions = {
   },
   // 오늘부터 주기를 없애고 지난 기록은 남긴다
   cycledel: v => {
-    if (confirm('가루약 단약 주기를 삭제할까요?\n오늘부터 가루약이 체크 목록에 나오지 않아요. 지난 기록은 남습니다.')) endRoutine('cycle', v, today);
+    endRoutine('cycle', v, today);
   },
   // 끝난 주기를 완전히 지워 달력의 가루·단약 표시를 없앤다 (체크한 기록은 남는다)
   cyclepurge: v => {
-    if (confirm('지난 주기를 지울까요?\n그 기간의 달력 "가루·단약" 표시가 사라져요. 체크한 기록은 남습니다.')) S.del(v);
+    S.del(v);
   },
   holiday: () => {
     const s = C.settings(X);
