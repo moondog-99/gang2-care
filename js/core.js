@@ -8,7 +8,8 @@ export const localDate = (t = Date.now()) => new Date(t + 9 * 3600000).toISOStri
 
 export const MED_TYPES = ['pre', 'post', 'powder'];
 export const HOSPITAL_TYPES = ['pre', 'post', 'powder', 'fluid'];
-export const STOCK_TYPES = ['pre', 'post', 'powder', 'fluid', 'food', 'topping'];
+// 남은 양은 약, 수액, 영양캔만 계산한다
+export const tracked = it => !!it && ([...MED_TYPES, 'fluid'].includes(it.type) || it.key === 'can');
 const ORDER = { pre: 1, food: 2, topping: 3, powder: 4, post: 5, eye: 6, fluid: 7 };
 
 export function defaults(today) {
@@ -128,6 +129,7 @@ export function dayStatus(x, date, today) {
 
 // 재고를 센 시점 이후의 추가분과 사용분을 반영
 export function stockLeft(x, key) {
+  if (!tracked(item(x, key))) return null;
   const st = rows(x, 'stock').filter(s => s.itemId === key).sort((a, b) => a.at - b.at);
   const base = st.filter(s => s.type === 'set').pop();
   if (!base) return null;
@@ -169,7 +171,7 @@ export function warnings(x, today) {
       // 수액은 놓는 횟수가 일정하지 않아 날짜 대신 남은 양으로 경고 (1팩 이하)
       const left = stockLeft(x, it.key);
       if (left !== null && left <= (Number(it.packSize) || 500)) out.push({ kind: 'low', itemId: it.key, name: it.name, left });
-    } else if (STOCK_TYPES.includes(it.type)) {
+    } else if (tracked(it)) {
       const d = runOut(x, it.key, today);
       if (d && diffDays(today, d) <= 5) out.push({ kind: 'stock', itemId: it.key, name: it.name, date: d, days: diffDays(today, d) });
     }

@@ -76,7 +76,7 @@ function entryHtml(e, tops) {
   // 한 줄 배치: 체크 · 이름과 토핑 · ⋯ (못 먹음, 빼기는 ⋯ 안에)
   return `<div class="entry line">
     <button class="check ${l?.status || ''}" data-a="check" data-k="${k}" aria-label="${esc(e.name)} ${l ? '체크 취소' : '완료'}">${l ? (l.status === 'done' ? '✓' : '✕') : ''}</button>
-    <div class="info"><b>${esc(e.name)}</b> ${['topping', 'fluid', ...C.FIXED_TYPES].includes(e.type) ? '' : `<span class="muted">${e.amount}${esc(e.unit)}</span>`}
+    <div class="info"><b>${esc(e.name)}</b>
       <span class="tops">${tops.map(t => `<span>${esc(t.name)}</span>`).join('')}</span>
       ${!l && CAN_TOP.includes(e.type) ? `<button class="addtop" data-a="topping" data-k="${k}">+ 토핑</button>` : ''}
       ${l ? `<div class="muted">${l.status === 'done' ? '' : `못 먹음(${esc(l.reason)}) `}<button class="when" data-a="time" data-k="${k}">${esc(l.at)} ✎</button> ${esc(rec?.by)}${l.note ? ' · ' + esc(l.note) : ''}</div>` : ''}
@@ -145,7 +145,7 @@ function calendarView() {
   const first = ui.month + '-01';
   const start = C.addDays(first, -C.weekday(first));
   const h = C.hospitalVisit(X, today);
-  const outs = C.items(X).filter(i => C.STOCK_TYPES.includes(i.type)).map(i => [C.runOut(X, i.key, today), i.name]);
+  const outs = C.items(X).filter(C.tracked).map(i => [C.runOut(X, i.key, today), i.name]);
   const mark = { done: '✅', partial: '🟡', todo: '⬜', missed: '❌', none: '' };
   // 이번 달이 걸친 주까지만 그린다
   const days = new Date(Date.UTC(+ui.month.slice(0, 4), +ui.month.slice(5), 0)).getUTCDate();
@@ -168,7 +168,9 @@ function cycleCard() {
   const slotName = k => C.slots(X).find(s => s.key === k)?.name || k;
   return `<div class="card"><h2>가루약 단약 주기</h2>
     ${C.rows(X, 'cycle').filter(c => !c.to || c.to >= today).map(c => `<div class="entry"><div class="info"><b>${esc(C.item(X, c.itemId)?.name || '삭제한 항목')}</b><div class="muted">${md(c.from)}부터 · ${c.onDays}일 복용(${c.slots.map(slotName).join(', ')}) · 단약 ${c.offMin}~${c.offMax}일</div></div>
-      <button class="small" data-a="cycle" data-v="${c.id}">변경</button><button class="small danger" data-a="cycledel" data-v="${c.id}">삭제</button></div>`).join('') || '<button class="primary" data-a="cycle" data-v="">주기 설정하기</button>'}</div>`;
+      <button class="small" data-a="cycle" data-v="${c.id}">변경</button><button class="small danger" data-a="cycledel" data-v="${c.id}">삭제</button></div>`).join('') || '<button class="primary" data-a="cycle" data-v="">주기 설정하기</button>'}
+    ${C.rows(X, 'cycle').filter(c => c.to && c.to < today).map(c => `<div class="entry"><div class="info muted">지난 주기 ${md(c.from)} ~ ${md(c.to)}</div>
+      <button class="small danger" data-a="cyclepurge" data-v="${c.id}">지우기</button></div>`).join('')}</div>`;
 }
 
 // ---------- 약·재고 ----------
@@ -176,27 +178,32 @@ function cycleCard() {
 const packSize = i => i.type === 'fluid' ? Number(i.packSize) || 500 : 0;
 const amountText = (i, n) => packSize(i) ? `${Math.round(n / packSize(i) * 100) / 100}팩 (${n}mL)` : `${n}${esc(i.unit)}`;
 // 양을 입력하지 않는 종류
-const noQty = type => type === 'topping' || C.FIXED_TYPES.includes(type);
-// 체크리스트에는 남기고 이 화면에서만 뺀 기본 항목
-const HIDDEN_IN_MEDS = ['cheese', 'sweetpotato', 'chicken', 'eye1', 'eye2', 'eye3'];
+const noQty = type => type !== 'fluid';
+// 남은 양을 계산하지 않는 항목에 남아 있는 옛 기록을 지운다
+function purgeStock() {
+  const x = S.index();
+  for (const s of C.rows(x, 'stock')) {
+    const it = C.item(x, s.itemId);
+    if (it && !C.tracked(it)) S.del(s.id);
+  }
+}
 function medsView() {
   const slotName = k => C.slots(X).find(s => s.key === k)?.name || k;
   const iname = k => esc(C.item(X, k)?.name || '삭제한 항목');
   const routines = C.rows(X, 'routine').filter(r => !r.to || r.to >= today);
   return `<h1>약·재고</h1>
-    <div class="card stocks">${C.items(X).filter(i => !HIDDEN_IN_MEDS.includes(i.key)).map(i => {
-      const stocked = C.STOCK_TYPES.includes(i.type) && (i.type !== 'topping' || i.key === 'can');
-      const left = stocked ? C.stockLeft(X, i.key) : null;
-      const out = stocked ? C.runOut(X, i.key, today) : null;
-      const info = !stocked ? '' : left === null ? '남은 양 미입력' : `${amountText(i, left)}${out ? (out <= today ? ' · 오늘 부족' : ` · ${+out.slice(5, 7)}/${+out.slice(8)}부터 부족`) : ''}`;
+    <div class="card stocks">${C.items(X).filter(C.tracked).map(i => {
+      const left = C.stockLeft(X, i.key);
+      const out = C.runOut(X, i.key, today);
+      const info = left === null ? '남은 양 미입력' : `${amountText(i, left)}${out ? (out <= today ? ' · 오늘 부족' : ` · ${+out.slice(5, 7)}/${+out.slice(8)}부터 부족`) : ''}`;
       return `<div class="entry line"><button class="name" data-a="item" data-v="${i.key}">${esc(i.name)} ✎</button><div class="info muted">${info}</div>
-        ${stocked ? `<button class="small" data-a="stock" data-v="${i.key}" data-t="set">입력</button>${left === null ? '' : `<button class="small" data-a="stock" data-v="${i.key}" data-t="add" aria-label="${esc(i.name)} 더 받았어요">+</button>`}` : ''}</div>`;
+        <button class="small" data-a="stock" data-v="${i.key}" data-t="set">입력</button>${left === null ? '' : `<button class="small" data-a="stock" data-v="${i.key}" data-t="add" aria-label="${esc(i.name)} 더 받았어요">+</button>`}</div>`;
     }).join('')}
       <p class="muted">입력: 지금 남은 양 · +: 새로 받은 양</p></div>
     <button data-a="item" data-v="" class="primary">+ 새 항목 만들기</button>
 
     <div class="card"><button class="fold" data-a="routines" aria-expanded="${ui.showRoutines}">${ui.showRoutines ? '▼' : '▶'} 매일 루틴 (${routines.length}개)</button>
-      ${!ui.showRoutines ? '' : routines.map(r => `<div class="entry"><div class="info">${slotName(r.slot)} · <b>${iname(r.itemId)}</b> ${['topping', ...C.FIXED_TYPES].includes(C.item(X, r.itemId)?.type) ? '' : r.amount}${r.parent ? ` <span class="muted">(${iname(r.parent.split('-')[0])}에 섞기)</span>` : ''}${r.from > today ? `<div class="muted">${md(r.from)}부터</div>` : ''}</div>
+      ${!ui.showRoutines ? '' : routines.map(r => `<div class="entry"><div class="info">${slotName(r.slot)} · <b>${iname(r.itemId)}</b> ${r.parent ? ` <span class="muted">(${iname(r.parent.split('-')[0])}에 섞기)</span>` : ''}${r.from > today ? `<div class="muted">${md(r.from)}부터</div>` : ''}</div>
         <button class="small" data-a="routine" data-v="${r.id}">변경</button><button class="small danger" data-a="routinedel" data-v="${r.id}">삭제</button></div>`).join('') || '<p class="muted">없어요. 체크리스트에서 "이 날부터 매일"로 추가하세요.</p>'}</div>`;
 }
 
@@ -251,7 +258,7 @@ function settingsView() {
       ${!S.cloudReady ? '<p class="muted">아직 공유 서버가 설정되지 않아 이 휴대폰에만 저장돼요. 설치안내.md를 따라 설정하세요.</p>'
       : f ? `<p>가족 코드 <b>${esc(f.code)}</b></p><button data-a="invite">초대 링크 복사</button>`
       : '<div class="row"><button class="primary" data-a="create">가족 만들기</button><button data-a="join">코드로 참여</button></div>'}</div>
-    <div class="card"><h2>알림</h2><form id="push">${[['meds', '투약 시간'], ['remind', '30분 지난 미완료'], ['stock', '약·사료 부족, 가루약 선택'], ['hospital', '병원 방문']]
+    <div class="card"><h2>알림</h2><form id="push">${[['meds', '투약 시간'], ['remind', '30분 지난 미완료'], ['stock', '약·수액 부족, 가루약 선택'], ['hospital', '병원 방문']]
       .map(([k, t]) => `<label><input type="checkbox" name="${k}" ${p[k] ? 'checked' : ''}>${t}</label>`).join('')}<button class="primary">이 휴대폰 알림 켜기/저장</button></form>
       <p><button data-a="ics">휴대폰 캘린더로 내보내기 (30일)</button></p></div>
     <div class="card"><button class="fold" data-a="names" aria-expanded="${ui.showNames}">${ui.showNames ? '▼' : '▶'} 항목 이름 관리</button>${!ui.showNames ? '' : C.items(X).map(i => `<div class="entry"><div class="info">${esc(i.name)} <span class="muted">${TYPES[i.type]}</span></div><button class="small" data-a="item" data-v="${i.key}">수정·삭제</button></div>`).join('')}</div>
@@ -404,10 +411,11 @@ const actions = {
     const i = v ? C.item(X, v) : { name: '', type: 'topping', unit: '개', dose: 1 };
     openDialog(`<h2>${v ? '항목 수정' : '새 항목'}</h2>${field('이름', 'name', i.name, 'required')}
       ${select('종류', 'type', Object.entries(TYPES), i.type)}<div id="qty" ${noQty(i.type) ? 'hidden' : ''}>${field('단위(알, 포, g, mL, 캔)', 'unit', i.unit)}
-      ${field('1회 양 (0.5, 0.25 가능)', 'dose', i.dose, NUM + ' required')}</div>
+      ${field('1회 양 (남은 양 계산에만 사용)', 'dose', i.dose, NUM + ' required')}</div>
       <div id="pack" ${i.type === 'fluid' ? '' : 'hidden'}>${field('1팩 용량(mL)', 'packSize', i.packSize || 500, 'type="number" min="1"')}<p class="muted">수액의 1회 양은 합친 양이에요. (35mL씩 2번이면 70)</p></div>
       ${v ? '<button type="button" class="danger" data-a="itemdel" data-v="' + v + '">이 항목 삭제</button>' : ''}`, f => {
       const key = v || Date.now().toString(36);
+      if (f.type === 'fluid') f.unit = 'mL';
       if (C.FIXED_TYPES.includes(f.type)) { f.unit = C.FIXED_UNITS[f.type]; f.dose = 1; }
       S.put('item:' + key, 'item', { ...i, key, name: f.name, type: f.type, unit: f.unit, dose: +f.dose, packSize: +f.packSize, order: i.order ?? Date.now() });
       if (!v || +f.dose === i.dose) return;
@@ -430,7 +438,7 @@ const actions = {
   routine: v => {
     const r = C.get(X, v), i = C.item(X, r.itemId);
     openDialog(`<h2>${esc(i?.name)} 루틴 변경</h2>${field('적용 시작일', 'from', today, 'type="date" required')}
-      ${['topping', ...C.FIXED_TYPES].includes(i?.type) ? '' : field('1회 양', 'amount', r.amount, NUM + ' required')}${r.parent ? '' : select('시간대', 'slot', C.slots(X).map(s => [s.key, s.name]), r.slot)}
+      ${r.parent ? '' : select('시간대', 'slot', C.slots(X).map(s => [s.key, s.name]), r.slot)}
       ${select('처리', 'op', [['change', '바꾸기'], ['stop', '이 날부터 중단']])}`, f => {
       const id = uid('routine'), slot = f.slot || r.slot;
       endRoutine('routine', v, f.from, f.op === 'change' ? () => ({ key: `${r.itemId}-${slot}-r-${id}`, slot }) : null);
@@ -465,6 +473,10 @@ const actions = {
   // 오늘부터 주기를 없애고 지난 기록은 남긴다
   cycledel: v => {
     if (confirm('가루약 단약 주기를 삭제할까요?\n오늘부터 가루약이 체크 목록에 나오지 않아요. 지난 기록은 남습니다.')) endRoutine('cycle', v, today);
+  },
+  // 끝난 주기를 완전히 지워 달력의 가루·단약 표시를 없앤다 (체크한 기록은 남는다)
+  cyclepurge: v => {
+    if (confirm('지난 주기를 지울까요?\n그 기간의 달력 "가루·단약" 표시가 사라져요. 체크한 기록은 남습니다.')) S.del(v);
   },
   holiday: () => {
     const s = C.settings(X);
@@ -609,6 +621,7 @@ $('#dlg').addEventListener('change', ev => {
 S.onChange(render);
 render();
 if (!S.state.name) askName(); else inviteJoin();
-S.connect();
+purgeStock();
+S.connect().then(purgeStock);
 setInterval(render, 60000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
