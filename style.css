@@ -27,7 +27,7 @@ label { display:block; margin:8px 0; }
 .card.slot { padding:8px 12px; margin:8px 0; }
 .slot h2 { font-size:17px; margin:0; }
 .slot > .row:first-child { padding-bottom:4px; }
-.slot > .row:first-child > button { min-height:34px; padding:0 2px; font-size:14px; border:0; color:var(--main); font-weight:700; }
+.slot > .row:first-child button { min-height:34px; padding:0 8px; font-size:14px; border:0; color:var(--main); font-weight:700; }
 .entry.task { flex-wrap:nowrap; align-items:flex-start; gap:6px; padding:0; min-height:58px; border-top:1px solid #ebe8e0; }
 .cells { flex:1; min-width:0; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); column-gap:4px; }
 .cell { min-width:0; display:flex; align-items:flex-start; gap:8px; padding:9px 0 7px; }
@@ -80,7 +80,3 @@ td, th { border:1px solid var(--line); padding:4px 6px; text-align:left; vertica
 .addpanel { padding-bottom:6px; }
 .addpanel .row { gap:6px; margin-top:6px; }
 .addpanel button { min-height:34px; padding:0 10px; font-size:15px; border-radius:8px; }
-/* 매일 루틴 고르기 */
-.pickrow { display:flex; align-items:center; gap:8px; width:100%; min-height:40px; padding:4px 0; border:0; border-top:1px solid #ebe8e0; border-radius:0; background:none; text-align:left; font-size:15px; }
-.pickrow .box { flex:none; width:24px; height:24px; border:2px solid #8f9892; border-radius:6px; line-height:20px; text-align:center; font-size:16px; }
-.pickrow[aria-pressed=true] .box { background:var(--main); border-color:var(--main); color:#fff; }
