@@ -88,8 +88,17 @@ function isLocked(e) {
   return !!first && first.key !== e.key && !first.log;
 }
 // 모든 줄은 같은 구조: 네모 체크박스 · 이름, 그 아래에 토핑·시각. 끝에는 ⋯ 자리
+const removingSlot = e => ui.rem === `${ui.date}|${e.slot}`;
+function pickBox(e) {
+  const on = ui.rems.has(e.key) || ui.rems.has(e.parent);
+  return `<button class="check pick ${on ? 'on' : ''}" data-a="rempick" data-v="${esc(e.key)}" aria-pressed="${on}" aria-label="${esc(e.name)} 삭제 선택">${on ? '−' : ''}</button>`;
+}
+const pickChips = (e, tops) => tops.length ? `<span class="tops">${tops.map(t => { const on = ui.rems.has(t.key) || ui.rems.has(e.key);
+  return `<button class="${on ? 'on' : ''}" data-a="rempick" data-v="${esc(t.key)}" aria-pressed="${on}">${esc(t.name)}</button>`; }).join('')}</span>` : '';
 function cell(e, tops, ready) {
   const l = e.log;
+  if (removingSlot(e)) return `<div class="cell${tops.length ? ' topped' : ''}">${pickBox(e)}
+    <div class="info"><div class="nameline"><b>${esc(e.name)}</b>${pickChips(e, tops)}</div></div></div>`;
   const rec = l ? X.byId.get(`log:${ui.date}:${e.key}`) : null;
   const why = l && l.status !== 'done' ? `<span class="why">못 먹음(${esc(l.reason)})${l.note ? ' · ' + esc(l.note) : ''}</span>` : '';
   return `<div class="cell${tops.length ? ' topped' : ''}">${checkBtn(e, l ? (l.status === 'done' ? '✓' : '✕') : '', isLocked(e))}
@@ -99,7 +108,7 @@ function cell(e, tops, ready) {
 function entryHtml(e, tops) {
   // 못 먹음과 빼기는 ⋯ 안에. 체크한 줄도 자리는 남겨 세로줄이 흔들리지 않게 한다
   return `<div class="entry task"><div class="cells">${cell(e, tops, '')}</div>
-    ${e.log ? '<span class="more"></span>' : `<button class="more" data-a="more" data-k="${esc(e.key)}" aria-label="${esc(e.name)} 못 먹음, 빼기">⋯</button>`}
+    ${e.log || removingSlot(e) ? '<span class="more"></span>' : `<button class="more" data-a="more" data-k="${esc(e.key)}" aria-label="${esc(e.name)} 못 먹음, 빼기">⋯</button>`}
   </div>`;
 }// 안약은 시간대마다 한 줄로 모으고, 앞 안약에서 10분 뒤 시각을 알려준다
 const EYE_GAP = 10;
@@ -122,7 +131,7 @@ function groupRow(g, slot, list, inSlot, ready) {
   const next = items.find(e => !e.log);
   return `<div class="entry task group ${g}"><div class="cells">${items.map(e =>
     cell(e, inSlot.filter(t => t.parent === e.key), g === 'eye' && e === next ? ready : '')).join('')}</div>
-    <button class="more" data-a="groupmore" data-v="${slot}" data-g="${g}" aria-label="${GROUPS[g].title} 못 먹음, 빼기, 시각">⋯</button></div>`;
+    ${ui.rem === `${ui.date}|${slot}` ? '<span class="more"></span>' : `<button class="more" data-a="groupmore" data-v="${slot}" data-g="${g}" aria-label="${GROUPS[g].title} 못 먹음, 빼기, 시각">⋯</button>`}</div>`;
 }function todayView() {
   const es = C.dayEntries(X, ui.date, today);
   return `<div class="row between"><button data-a="day" data-v="-1" aria-label="전날">◀</button>
@@ -133,14 +142,13 @@ function groupRow(g, slot, list, inSlot, ready) {
       const list = inSlot.filter(e => !e.parent || !inSlot.some(p => p.key === e.parent));
       const open = ui.addSlot === s.key;
       const removing = ui.rem === `${ui.date}|${s.key}`;
-      return `<section class="card slot ${s.key}"><div class="row between"><h2>${{ morning: '🌅', noon: '☀️', evening: '🌙' }[s.key] || ''} ${esc(s.name)} <span class="muted">${list.filter(e => e.log).length}/${list.length}</span></h2>
+      const picked = inSlot.filter(e => ui.rems.has(e.key) || ui.rems.has(e.parent)).length;
+      return `<section class="card slot ${s.key}${removing ? ' removing' : ''}"><div class="row between"><h2>${{ morning: '🌅', noon: '☀️', evening: '🌙' }[s.key] || ''} ${esc(s.name)} <span class="muted">${list.filter(e => e.log).length}/${list.length}</span></h2>
         <span>${inSlot.length ? `<button data-a="rem" data-v="${s.key}" class="${removing ? 'on' : ''}">${removing ? '닫기' : '삭제'}</button>` : ''}
         <button data-a="add" data-v="${s.key}" class="${open ? 'on' : ''}">${open ? '닫기' : '+ 추가'}</button></span></div>
-        ${removing ? `<div class="addpanel"><div class="row"><button data-a="remscope" data-v="0" class="${ui.remAll ? '' : 'on'}">오늘만</button>
-          <button data-a="remscope" data-v="1" class="${ui.remAll ? 'on' : ''}">매일</button></div>
-          <div class="row">${inSlot.map(e => { const p = e.parent && inSlot.find(x => x.key === e.parent); const on = ui.rems.has(e.key);
-            return `<button data-a="rempick" data-v="${esc(e.key)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${on ? '✓ ' : ''}${esc(e.name)}${p ? ` (${esc(p.name)})` : ''}</button>`; }).join('')}</div>
-          <div class="row"><button class="danger" data-a="remsel" ${ui.rems.size ? '' : 'disabled'}>${ui.rems.size ? `${ui.rems.size}개 ` : ''}삭제</button></div></div>` : ''}
+        ${removing ? `<div class="row between rembar"><span class="row"><button data-a="remscope" data-v="0" class="${ui.remAll ? '' : 'on'}">오늘만</button>
+          <button data-a="remscope" data-v="1" class="${ui.remAll ? 'on' : ''}">매일</button></span>
+          <button class="danger" data-a="remsel" ${picked ? '' : 'disabled'}>${picked ? `${picked}개 ` : ''}삭제</button></div>` : ''}
         ${open ? `<div class="addpanel"><div class="row"><button data-a="repeat" data-v="0" class="${ui.repeat ? '' : 'on'}">오늘만</button>
           <button data-a="repeat" data-v="1" class="${ui.repeat ? 'on' : ''}">매일</button></div>
           <div class="row">${C.items(X).filter(i => !TOPPING_ONLY.includes(i.key)).map(i => `<button data-a="pick" data-v="${i.key}" class="${ui.picks.has(i.key) ? 'on' : ''}" aria-pressed="${ui.picks.has(i.key)}">${ui.picks.has(i.key) ? '✓ ' : ''}${esc(i.name)}</button>`).join('')}</div>
@@ -325,6 +333,9 @@ function undoable(text, change) {
   showUndo();
 }
 
+// ⋯ 창의 "토핑 빼기 [치즈] [고구마]" 한 줄
+const topRemove = tops => tops.length ? `<div class="row toprm"><span>토핑 빼기</span>${tops.map(t => `<button type="button" data-a="topremove" data-k="${esc(t.key)}">${esc(t.name)}</button>`).join('')}</div>` : '';
+
 const actions = {
   // 그 사이에 다시 체크했거나 다른 가족이 바꾼 기록은 건드리지 않는다
   undo: () => {
@@ -432,7 +443,7 @@ const actions = {
     const k = esc(e.key);
     openDialog(`<h2>${esc(e.name)}</h2>
       <p><button type="button" data-a="missed" data-k="${k}">못 먹음</button></p>
-      ${toppingsOf(e).map(t => `<p><button type="button" data-a="remove" data-k="${esc(t.key)}">토핑 ${esc(t.name)} 빼기</button></p>`).join('')}
+      ${topRemove(toppingsOf(e))}
       <p><button type="button" class="danger" data-a="remove" data-k="${k}">이 항목 빼기</button></p>`);
   },
   groupmore: (v, el) => {
@@ -443,8 +454,16 @@ const actions = {
       return `<div class="row between" style="margin:8px 0"><b>${esc(e.name)}</b><span class="row">${e.log
         ? `<button type="button" data-a="time" data-k="${k}">${esc(e.log.at)} 수정</button>`
         : `<button type="button" data-a="missed" data-k="${k}">못 먹음</button><button type="button" class="danger" data-a="remove" data-k="${k}">빼기</button>`}</span></div>
-        ${e.log ? '' : all.filter(t => t.parent === e.key).map(t => `<p><button type="button" data-a="remove" data-k="${esc(t.key)}">토핑 ${esc(t.name)} 빼기</button></p>`).join('')}`;
+        ${e.log ? '' : topRemove(all.filter(t => t.parent === e.key))}`;
     }).join('')}`);
+  },
+  // 토핑은 이름을 누르면 바로 빠진다 (보고 있는 날짜에서만. 매일 빼기는 "삭제"에서)
+  topremove: (_, el) => {
+    const t = entry(el.dataset.k);
+    $('#dlg').close();
+    undoable(`${t.name} 뺐어요`, () => {
+      if (t.onceId) S.del(t.onceId); else S.put(`skip:${ui.date}:${t.key}`, 'skip', {});
+    });
   },
   remove: (_, el) => {
     const e = entry(el.dataset.k);
@@ -467,16 +486,28 @@ const actions = {
   topping: (_, el) => {
     const e = entry(el.dataset.k);
     openDialog(`<h2>${esc(e.name)}에 섞을 토핑</h2>
-      <div class="row">${C.items(X).filter(i => i.type === 'topping').map(i => `<button type="button" data-a="addtop" data-v="${i.key}" data-k="${esc(e.key)}">${esc(i.name)}</button>`).join('')}</div>
+      <div class="row">${C.items(X).filter(i => i.type === 'topping').map(i => `<button type="button" data-a="toppick" data-v="${i.key}" aria-pressed="false">${esc(i.name)}</button>`).join('')}</div>
+      <div class="row" style="margin-top:10px"><button type="button" class="primary" data-a="addtop" data-k="${esc(e.key)}" disabled>추가</button></div>
       ${e.source === 'cycle' ? '<p class="muted">가루약 쉬는 날에는 이 토핑도 안 보여요.</p>' : ''}`);
   },
   // 붙는 항목이 매일 나오면 토핑도 매일, 하루짜리면 그날만
-  addtop: (v, el) => {
+  addtop: (_, el) => {
     const e = entry(el.dataset.k);
-    const t = { itemId: v, slot: e.slot, amount: C.item(X, v).dose, parent: e.key };
-    if (e.source === 'daily' || e.source === 'cycle') S.put(uid('routine'), 'routine', { ...t, from: ui.date, to: null });
-    else S.put(uid('once'), 'once', { date: ui.date, ...t });
+    for (const b of [...$('#dlg').querySelectorAll('[data-a=toppick][aria-pressed=true]')]) {
+      const t = { itemId: b.dataset.v, slot: e.slot, amount: C.item(X, b.dataset.v).dose, parent: e.key };
+      if (e.source === 'daily' || e.source === 'cycle') S.put(uid('routine'), 'routine', { ...t, from: ui.date, to: null });
+      else S.put(uid('once'), 'once', { date: ui.date, ...t });
+    }
     $('#dlg').close();
+  },
+  // 토핑은 여러 개를 골라 한 번에 붙인다
+  toppick: (_, el) => {
+    el.setAttribute('aria-pressed', el.classList.toggle('on'));
+    el.textContent = (el.classList.contains('on') ? '✓ ' : '') + el.textContent.replace('✓ ', '');
+    const n = $('#dlg').querySelectorAll('[data-a=toppick].on').length;
+    const add = $('#dlg [data-a=addtop]');
+    add.disabled = !n;
+    add.textContent = n ? `${n}개 추가` : '추가';
   },
   decide: (v, el) => {
     const c = el.dataset.c;
