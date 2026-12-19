@@ -211,18 +211,11 @@ const healthText = h => [...Object.entries(HEALTH).filter(([k]) => h[k]).map(([k
 
 function healthView() {
   const h = C.get(X, 'health:' + ui.date) || {};
-  const info = C.get(X, 'info') || {};
-  const tel = n => n ? `<a href="tel:${esc(n.replace(/[^\d+]/g, ''))}">${esc(n)}</a>` : '미입력';
-  const meds = C.items(X).filter(i => [...C.MED_TYPES, 'eye', 'fluid'].includes(i.type))
-    .filter(i => C.rows(X, 'routine').some(r => r.itemId === i.key && (!r.to || r.to >= today)) || C.rows(X, 'cycle').some(c => c.itemId === i.key));
   return `<h1>건강 기록</h1>
     <div class="row between"><button data-a="day" data-v="-1">◀</button><b>${md(ui.date)}</b><button data-a="day" data-v="1">▶</button></div>
     <form class="card" id="health">${Object.entries(HEALTH).map(([k, [label, opts]]) => select(label, k, opts.map(o => [o, o || '선택 안 함']), h[k] || '')).join('')}
       ${field('체중(kg)', 'weight', h.weight, NUM)}${field('메모', 'memo', h.memo)}<button class="primary">저장</button></form>
-    <button data-a="report">병원용 요약 보기 (최근 2주)</button>
-    <div class="card"><h2>비상 정보</h2>
-      <p>다니는 병원: ${esc(info.clinic)} ${tel(info.phone)}</p><p>24시 병원: ${esc(info.er)} ${tel(info.erPhone)}</p>
-      <p>현재 약: ${meds.map(m => esc(m.name)).join(', ') || '없음'}</p><button data-a="info">수정</button></div>`;
+    <button data-a="report">병원용 요약 보기 (최근 2주)</button>`;
 }
 
 function reportView() {
@@ -496,11 +489,6 @@ const actions = {
     openDialog(`<h2>병원 휴무일</h2>${[...'일월화수목금토'].map((d, i) => `<label><input type="checkbox" name="w${i}" ${s.closedDays.includes(i) ? 'checked' : ''}>매주 ${d}요일</label>`).join('')}
       ${field('휴무 날짜 (쉼표로 구분, 예: 2027-01-01)', 'holidays', s.holidays.join(', '))}`, f =>
       S.put('settings', 'settings', { closedDays: [0, 1, 2, 3, 4, 5, 6].filter(i => f['w' + i]), holidays: f.holidays.match(/\d{4}-\d{2}-\d{2}/g) || [] }));
-  },
-  info: () => {
-    const i = C.get(X, 'info') || {};
-    openDialog(`<h2>비상 정보</h2>${field('다니는 병원', 'clinic', i.clinic)}${field('전화번호', 'phone', i.phone, 'type="tel"')}
-      ${field('24시 병원', 'er', i.er)}${field('24시 병원 전화번호', 'erPhone', i.erPhone, 'type="tel"')}`, f => S.put('info', 'info', f));
   },
   report: () => { ui.tab = 'report'; scrollTo(0, 0); },
   print: () => print(),
