@@ -9,7 +9,7 @@ const md = d => `${+d.slice(5, 7)}월 ${+d.slice(8)}일(${'일월화수목금토
 const when = n => n > 0 ? `${n}일 남음` : n === 0 ? '오늘' : `${-n}일 지남`;
 const TYPES = { pre: '식전약', post: '식후약', powder: '가루약', eye: '안약', fluid: '수액', food: '밥', topping: '토핑' };
 
-const ui = { tab: 'today', date: C.localDate(), month: C.localDate().slice(0, 7), addSlot: null, repeat: false, showWarnings: false, showRoutines: false, showNames: false };
+const ui = { tab: 'today', date: C.localDate(), month: C.localDate().slice(0, 7), addSlot: null, repeat: false, showWarnings: false, showRoutines: false, showNames: false, picking: null };
 let X, today;
 
 // ---------- 창 ----------
@@ -145,11 +145,14 @@ function calendarView() {
     const d = C.addDays(start, i);
     let st = C.dayStatus(X, d, today);
     if (d > today && st === 'todo') st = 'none';
-    const cyc = C.cyclesOn(X, d, today).map(c => c.status === 'on' ? '가루' : c.status === 'rest' ? '단약' : '선택');
+    // 그날의 가루약을 모두 지웠으면 '가루' 표시도 숨긴다
+    const cyc = C.cyclesOn(X, d, today).filter(c => c.status !== 'on' || c.cycle.slots.some(s => !C.get(X, `skip:${d}:${c.cycle.itemId}-${s}-c-${c.cycle.id}`))).map(c => c.status === 'on' ? '가루' : c.status === 'rest' ? '단약' : '선택');
     const marks = [h?.date === d ? '🏥' : '', outs.some(o => o[0] === d) ? '⚠' : ''].join('');
-    return `<button data-a="open" data-v="${d}" class="${d === today ? 'today' : ''} ${d.startsWith(ui.month) ? '' : 'out'}">${+d.slice(8)}<br>${mark[st]}<br>${cyc.join(' ')}${marks}</button>`;
+    return `<button data-a="open" data-v="${d}" class="${d === today ? 'today' : ''} ${d.startsWith(ui.month) ? '' : 'out'} ${ui.picking?.has(d) ? 'picked' : ''}" aria-pressed="${!!ui.picking?.has(d)}">${+d.slice(8)}<br>${mark[st]}<br>${cyc.join(' ')}${marks}</button>`;
   }).join('');
   return `<div class="row between"><button data-a="month" data-v="-1">◀</button><h1>${+ui.month.slice(0, 4)}년 ${+ui.month.slice(5)}월</h1><button data-a="month" data-v="1">▶</button></div>
+    ${ui.picking ? `<p><b>날짜 선택</b></p><div class="row"><button class="danger" data-a="wipe" ${ui.picking.size ? '' : 'disabled'}>${ui.picking.size}일 삭제</button><button data-a="pickdays">취소</button></div>`
+      : '<div class="row"><button data-a="pickdays">삭제</button></div>'}
     <div class="cal">${[...'일월화수목금토'].map(d => `<b>${d}</b>`).join('')}${cells}</div>
     <p class="muted">✅ 완료 · 🟡 일부 · ⬜ 미완료 · ❌ 못 먹음 · 🏥 병원 · ⚠ 약 부족 시작<br>날짜를 누르면 그날의 기록을 볼 수 있어요.</p>
     ${h ? `<div class="card">병원 방문일: <b>${md(h.date)}</b> (${esc(h.name)} 기준)</div>` : ''}
@@ -230,7 +233,8 @@ function reportView() {
       const es = C.dayEntries(X, d, today).filter(e => !e.parent);
       const done = es.filter(e => e.log?.status === 'done').length;
       const missed = es.filter(e => e.log?.status === 'missed').map(e => `못 먹음: ${e.name}(${e.log.reason}${e.log.note ? ', ' + e.log.note : ''})`);
-      const cyc = C.cyclesOn(X, d, today).map(c => {
+      // 그날의 가루약을 모두 지웠으면 '가루' 표시도 숨긴다
+    const cyc = C.cyclesOn(X, d, today).filter(c => c.status !== 'on' || c.cycle.slots.some(s => !C.get(X, `skip:${d}:${c.cycle.itemId}-${s}-c-${c.cycle.id}`))).map(c => {
         const dec = C.get(X, `decision:${c.cycle.id}:${d}`);
         return `${c.status === 'on' ? '복용' : c.status === 'rest' ? `단약 ${c.n}일째` : '선택 대기'}${dec?.reason ? ` (${dec.reason})` : ''}`;
       });
@@ -301,10 +305,30 @@ const actions = {
   warnings: () => { ui.showWarnings = !ui.showWarnings; },
   routines: () => { ui.showRoutines = !ui.showRoutines; },
   names: () => { ui.showNames = !ui.showNames; },
-  tab: v => { ui.tab = v; scrollTo(0, 0); },
+  tab: v => { ui.tab = v; ui.picking = null; scrollTo(0, 0); },
   day: v => { ui.date = C.addDays(ui.date, +v); },
   gotoday: () => { ui.date = today; },
-  open: v => { ui.date = v; ui.tab = 'today'; scrollTo(0, 0); },
+  open: v => {
+    if (ui.picking) { if (!ui.picking.delete(v)) ui.picking.add(v); return; }
+    ui.date = v; ui.tab = 'today'; scrollTo(0, 0);
+  },
+  pickdays: () => { ui.picking = ui.picking ? null : new Set(); },
+  // 고른 날짜들의 체크 목록을 지운다. 매일 등록한 항목은 그 날짜에서만 빠진다
+  wipe: () => {
+    const list = [...(ui.picking || [])].sort().map(d => [d, C.dayEntries(X, d, today)]).filter(([, es]) => es.length);
+    if (!list.length) return alert('고른 날짜에는 지울 목록이 없어요.');
+    const names = list.map(([d]) => md(d)).join(', ');
+    const count = list.reduce((n, [, es]) => n + es.length, 0);
+    if (!confirm(`${names}\n체크 목록 ${count}개를 지울까요?\n체크한 기록도 함께 지워지고 되돌릴 수 없어요.\n다른 날짜의 목록은 그대로예요.`)) return;
+    S.onChange(() => {});
+    for (const [d, es] of list) for (const e of es) {
+      if (e.log) S.del(`log:${d}:${e.key}`);
+      if (e.onceId) S.del(e.onceId);
+      else if (e.source === 'daily' || e.source === 'cycle') S.put(`skip:${d}:${e.key}`, 'skip', {});
+    }
+    ui.picking = null;
+    S.onChange(render);
+  },
   month: v => { const d = new Date(ui.month + '-15T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + +v); ui.month = d.toISOString().slice(0, 7); },
   add: v => { ui.addSlot = ui.addSlot === v ? null : v; },
   repeat: v => { ui.repeat = v === '1'; },
