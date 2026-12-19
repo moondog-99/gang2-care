@@ -148,11 +148,11 @@ function calendarView() {
     // 그날의 가루약을 모두 지웠으면 '가루' 표시도 숨긴다
     const cyc = C.cyclesOn(X, d, today).filter(c => c.status !== 'on' || c.cycle.slots.some(s => !C.get(X, `skip:${d}:${c.cycle.itemId}-${s}-c-${c.cycle.id}`))).map(c => c.status === 'on' ? '가루' : c.status === 'rest' ? '단약' : '선택');
     const marks = [h?.date === d ? '🏥' : '', outs.some(o => o[0] === d) ? '⚠' : ''].join('');
-    return `<button data-a="open" data-v="${d}" class="${d === today ? 'today' : ''} ${d.startsWith(ui.month) ? '' : 'out'} ${ui.picking?.has(d) ? 'picked' : ''}" aria-pressed="${!!ui.picking?.has(d)}">${+d.slice(8)}<br>${mark[st]}<br>${cyc.join(' ')}${marks}</button>`;
+    return `<button data-a="open" data-v="${d}" class="${d === today ? 'today' : ''} ${d.startsWith(ui.month) ? '' : 'out'} ${ui.picking && d >= ui.picking ? 'picked' : ''}">${+d.slice(8)}<br>${mark[st]}<br>${cyc.join(' ')}${marks}</button>`;
   }).join('');
   return `<div class="row between"><button data-a="month" data-v="-1">◀</button><h1>${+ui.month.slice(0, 4)}년 ${+ui.month.slice(5)}월</h1><button data-a="month" data-v="1">▶</button></div>
-    ${ui.picking ? `<p><b>날짜 선택</b></p><div class="row"><button class="danger" data-a="wipe" ${ui.picking.size ? '' : 'disabled'}>${ui.picking.size}일 삭제</button><button data-a="pickdays">취소</button></div>`
-      : '<div class="row"><button data-a="pickdays">삭제</button></div>'}
+    ${ui.picking === null ? '<div class="row"><button data-a="pickdays">삭제</button></div>'
+      : `<p><b>시작 날짜 선택</b></p><div class="row"><button class="danger" data-a="wipe" ${ui.picking ? '' : 'disabled'}>${ui.picking ? `${+ui.picking.slice(5, 7)}/${+ui.picking.slice(8)}부터 ` : ''}삭제</button><button data-a="pickdays">취소</button></div>`}
     <div class="cal">${[...'일월화수목금토'].map(d => `<b>${d}</b>`).join('')}${cells}</div>
     <p class="muted">✅ 완료 · 🟡 일부 · ⬜ 미완료 · ❌ 못 먹음 · 🏥 병원 · ⚠ 약 부족 시작<br>날짜를 누르면 그날의 기록을 볼 수 있어요.</p>
     ${h ? `<div class="card">병원 방문일: <b>${md(h.date)}</b> (${esc(h.name)} 기준)</div>` : ''}
@@ -309,22 +309,19 @@ const actions = {
   day: v => { ui.date = C.addDays(ui.date, +v); },
   gotoday: () => { ui.date = today; },
   open: v => {
-    if (ui.picking) { if (!ui.picking.delete(v)) ui.picking.add(v); return; }
+    if (ui.picking !== null) { ui.picking = v; return; }
     ui.date = v; ui.tab = 'today'; scrollTo(0, 0);
   },
-  pickdays: () => { ui.picking = ui.picking ? null : new Set(); },
-  // 고른 날짜들의 체크 목록을 지운다. 매일 등록한 항목은 그 날짜에서만 빠진다
+  pickdays: () => { ui.picking = ui.picking === null ? '' : null; },
+  // 고른 날부터 이후의 체크 목록을 모두 지운다. 매일 항목과 가루약 주기는 전날에서 끝나고 지난 기록은 남는다
   wipe: () => {
-    const list = [...(ui.picking || [])].sort().map(d => [d, C.dayEntries(X, d, today)]).filter(([, es]) => es.length);
-    if (!list.length) return alert('고른 날짜에는 지울 목록이 없어요.');
-    const names = list.map(([d]) => md(d)).join(', ');
-    const count = list.reduce((n, [, es]) => n + es.length, 0);
-    if (!confirm(`${names}\n체크 목록 ${count}개를 지울까요?\n체크한 기록도 함께 지워지고 되돌릴 수 없어요.\n다른 날짜의 목록은 그대로예요.`)) return;
+    const from = ui.picking;
+    if (!from || !confirm(`${md(from)}부터의 체크 목록을 모두 지울까요?\n매일 등록한 항목과 가루약 주기도 끝나요.\n그날부터의 체크 기록도 지워지고 되돌릴 수 없어요.`)) return;
     S.onChange(() => {});
-    for (const [d, es] of list) for (const e of es) {
-      if (e.log) S.del(`log:${d}:${e.key}`);
-      if (e.onceId) S.del(e.onceId);
-      else if (e.source === 'daily' || e.source === 'cycle') S.put(`skip:${d}:${e.key}`, 'skip', {});
+    for (const kind of ['log', 'once']) for (const r of C.rows(S.index(), kind)) if (r.date >= from) S.del(r.id);
+    for (const kind of ['routine', 'cycle']) for (const { id } of C.rows(S.index(), kind)) {
+      const r = C.get(S.index(), id);
+      if (r && !(r.to && r.to < from)) endRoutine(kind, id, from);
     }
     ui.picking = null;
     S.onChange(render);
