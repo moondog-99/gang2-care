@@ -96,3 +96,16 @@ td, th { border:1px solid var(--line); padding:4px 6px; text-align:left; vertica
 body:has(#undo:not([hidden])) main { padding-bottom:calc(140px + env(safe-area-inset-bottom)); }
 #undo button { flex:none; min-height:38px; padding:0 12px; font-weight:700; background:#fff; color:var(--main); border-color:#fff; }
 #undo button[data-a=undoclose] { background:none; color:#fff; border-color:transparent; }
+.toprm { align-items:center; margin:10px 0; }
+.toprm { gap:6px; }
+.toprm span { font-weight:700; font-size:15px; }
+.toprm button { min-height:38px; padding:0 8px; font-size:15px; }
+/* 삭제 고르기: 완료 체크(초록)와 헷갈리지 않게 빨간 칸, 빨간 테두리 */
+.card.slot.removing { box-shadow:0 0 0 2px var(--warn); }
+.rembar { flex-wrap:nowrap; margin:4px 0 6px; }
+.rembar .row { flex-wrap:nowrap; gap:6px; }
+.rembar button { min-height:34px; padding:0 10px; font-size:14px; }
+.task .check.pick { border-color:var(--warn); border-radius:50%; }
+.task .check.pick.on { background:var(--warn); color:#fff; font-weight:700; }
+.tops button { min-height:24px; padding:0 8px; border:1.5px solid var(--warn); border-radius:6px; background:#fff; font-size:13px; line-height:20px; }
+.tops button.on { background:var(--warn); color:#fff; }
