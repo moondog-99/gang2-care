@@ -10,7 +10,7 @@ export const MED_TYPES = ['pre', 'post', 'powder'];
 export const HOSPITAL_TYPES = ['pre', 'post', 'powder', 'fluid'];
 // 남은 양은 약, 수액, 영양캔만 계산한다
 export const tracked = it => !!it && ([...MED_TYPES, 'fluid'].includes(it.type) || it.key === 'can');
-const ORDER = { pre: 1, food: 2, topping: 3, powder: 4, post: 5, eye: 6, fluid: 7 };
+const ORDER = { pre: 1, food: 2, topping: 3, powder: 4, post: 5, eye: 6, fluid: 7, poop: 8 };
 
 export function defaults(today) {
   const out = [];
@@ -21,7 +21,7 @@ export function defaults(today) {
    ['eye1', '안약 1', 'eye', '방울'], ['eye2', '안약 2', 'eye', '방울'], ['eye3', '안약 3', 'eye', '방울'],
    ['fluid', '수액', 'fluid', 'mL'], ['food', '밥(사료)', 'food', 'g'],
    ['cheese', '치즈', 'topping', '개'], ['sweetpotato', '고구마', 'topping', 'g'],
-   ['chicken', '닭가슴살', 'topping', 'g'], ['can', '영양캔', 'topping', '캔']]
+   ['chicken', '닭가슴살', 'topping', 'g'], ['can', '영양캔', 'topping', '캔'], ['poop', '똥', 'poop', '번']]
     .forEach(([k, name, type, unit], i) => add('item:' + k, 'item', { key: k, name, type, unit, dose: k === 'fluid' ? 70 : 1, order: i, ...(k === 'fluid' && { packSize: 500 }) }));
   for (const item of ['pre', 'post']) for (const slot of ['morning', 'evening'])
     add(`routine:${item}-${slot}`, 'routine', { itemId: item, slot, amount: 1, from: today, to: null });
@@ -119,8 +119,15 @@ export function dayEntries(x, date, today) {
   return [...out.values()].filter(e => !e.parent || e.log || out.has(e.parent)).sort((a, b) => (ORDER[a.type] - ORDER[b.type]) || a.name.localeCompare(b.name, 'ko'));
 }
 
+// 빠뜨렸는지 따질 항목. 체크한 것은 모두 세고, 체크하지 않은 것 중에서는
+// 똥(안 누는 때도 있음)과, 그날 이미 한 번 맞은 수액(하루 1번이면 됨)을 뺀다
+export function due(es) {
+  const fluid = es.some(e => e.type === 'fluid' && e.log?.status === 'done');
+  return es.filter(e => e.log || (e.type !== 'poop' && !(fluid && e.type === 'fluid')));
+}
+
 export function dayStatus(x, date, today) {
-  const es = dayEntries(x, date, today);
+  const es = due(dayEntries(x, date, today));
   if (!es.length) return 'none';
   if (es.some(e => e.log?.status === 'missed')) return 'missed';
   const done = es.filter(e => e.log?.status === 'done').length;

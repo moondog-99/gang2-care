@@ -6,6 +6,7 @@ const KEY = 'dogcare-v1';
 const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
 export const state = saved || { records: {}, dirty: {}, name: '', family: null, prefs: {} };
 if (!saved) for (const r of C.defaults(C.localDate())) state.records[r.id] = r;
+for (const r of C.defaults(C.localDate())) if (r.kind === 'item') state.records[r.id] ||= r;
 
 export const cloudReady = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 export const net = { online: navigator.onLine, connected: false, error: '' };
