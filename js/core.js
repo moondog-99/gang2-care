@@ -3,8 +3,8 @@ export const DAY = 86400000;
 export const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
 export const diffDays = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY);
 export const weekday = d => new Date(d + 'T00:00:00Z').getUTCDay();
-// 날짜는 항상 한국 시간 기준 (알림 서버와 동일)
-export const localDate = (t = Date.now()) => new Date(t + 9 * 3600000).toISOString().slice(0, 10);
+// 날짜는 항상 한국 시간 기준 (알림 서버와 동일). 하루는 새벽 5시에 바뀐다: 새벽에 챙긴 것은 전날 기록
+export const localDate = (t = Date.now()) => new Date(t + (9 - 5) * 3600000).toISOString().slice(0, 10);
 
 export const MED_TYPES = ['pre', 'post', 'powder'];
 export const HOSPITAL_TYPES = ['pre', 'post', 'powder', 'fluid'];
@@ -119,6 +119,16 @@ export function dayEntries(x, date, today) {
   return [...out.values()].filter(e => !e.parent || e.log || out.has(e.parent)).sort((a, b) => (ORDER[a.type] - ORDER[b.type]) || a.name.localeCompare(b.name, 'ko'));
 }
 
+// 시각이 속한 시간대: 아침 05:00~11:59, 점심 12:00~17:59, 저녁 18:00~다음 날 04:59
+export const slotAt = t => t >= '05:00' && t < '12:00' ? 'morning' : t >= '12:00' && t < '18:00' ? 'noon' : 'evening';
+// 체크 화면에서 보여줄 시간대. 완료한 것은 완료 시각의 시간대로 옮긴다 (저장된 시간대는 그대로).
+// 지난 날짜를 나중에 체크한 것은 그 시각에 먹인 것이 아니므로 옮기지 않는다. 다음 날 05시 전까지는 같은 날이다
+export function shownSlot(e, date) {
+  const l = e.log;
+  if (l?.status !== 'done') return e.slot;
+  return localDate(l.created) === date ? slotAt(l.at) : e.slot;
+}
+
 // 빠뜨렸는지 따질 항목. 체크한 것은 모두 세고, 체크하지 않은 것 중에서는
 // 똥(안 누는 때도 있음)과, 그날 이미 한 번 맞은 수액(하루 1번이면 됨)을 뺀다
 export function due(es) {
@@ -146,7 +156,7 @@ export function stockLeft(x, key) {
     if (l.itemId !== key) continue;
     if (l.status === 'missed' && !l.wasted) continue;
     // 지난 날짜를 나중에 체크하면 그 날짜의 사용으로 계산
-    const used = localDate(l.created) === l.date ? l.created : Date.parse(l.date + 'T23:59:00+09:00');
+    const used = localDate(l.created) === l.date ? l.created : Date.parse(addDays(l.date, 1) + 'T04:59:00+09:00');
     if (used > base.at) left -= l.amount;
   }
   return Math.round(left * 100) / 100;
