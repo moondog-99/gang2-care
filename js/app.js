@@ -7,10 +7,12 @@ const nowTime = () => new Date().toTimeString().slice(0, 5);
 const uid = p => `${p}:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const md = d => `${+d.slice(5, 7)}월 ${+d.slice(8)}일(${'일월화수목금토'[C.weekday(d)]})`;
 const when = n => n > 0 ? `${n}일 남음` : n === 0 ? '오늘' : `${-n}일 지남`;
+const hourText = h => h === 0 ? '밤 12시(자정)' : `${h < 6 ? '새벽' : '오전'} ${h}시`;
 const TYPES = { pre: '식전약', post: '식후약', powder: '가루약', eye: '안약', fluid: '수액', food: '밥', topping: '토핑', poop: '똥' };
 // 체크할 때 창에서 고르는 것
 const LEVELS = { food: { ask: '얼마나 먹었나요?', opts: ['다 먹음', '절반', '조금'] } };
 
+S.index(); // 하루가 바뀌는 시각을 먼저 읽는다
 const ui = { tab: 'today', date: C.localDate(), month: C.localDate().slice(0, 7), addSlot: null, repeat: false, showWarnings: false, showNames: false, picking: null, picks: new Set(), rem: null, remAll: false, rems: new Set() };
 let X, today;
 
@@ -122,12 +124,12 @@ function entryHtml(e, tops) {
 }// 안약은 시간대마다 한 줄로 모으고, 앞 안약에서 10분 뒤 시각을 알려준다
 const EYE_GAP = 10;
 const toMin = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
-const sinceStart = t => (toMin(t) + 19 * 60) % 1440; // 하루가 시작하는 05시부터 지난 분
+const sinceStart = t => (toMin(t) - C.dayStartHour() * 60 + 1440) % 1440; // 하루가 시작한 뒤 지난 분
 const toTime = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 function eyeReadyAt(es) { // 아직 10분이 안 지났으면 넣어도 되는 시각, 지났으면 ''
   if (ui.date !== C.localDate()) return '';
   const last = Math.max(-1, ...es.filter(e => e.type === 'eye' && e.log?.status === 'done').map(e => sinceStart(e.log.at)));
-  return last >= 0 && sinceStart(nowTime()) < last + EYE_GAP ? toTime(last + EYE_GAP + 5 * 60) : '';
+  return last >= 0 && sinceStart(nowTime()) < last + EYE_GAP ? toTime(last + EYE_GAP + C.dayStartHour() * 60) : '';
 }
 // 약(식전·식후·가루)과 안약은 각각 한 줄에 가로로 놓는다
 const GROUPS = { med: { title: '약', types: C.FIXED_TYPES }, eye: { title: '안약', types: ['eye'] } };
@@ -285,6 +287,7 @@ function settingsView() {
       <p><button data-a="ics">휴대폰 캘린더로 내보내기 (30일)</button></p></div>
     <div class="card"><button class="fold" data-a="names" aria-expanded="${ui.showNames}">${ui.showNames ? '▼' : '▶'} 항목 이름 관리</button>${!ui.showNames ? '' : C.items(X).map(i => `<div class="entry"><div class="info">${esc(i.name)} <span class="muted">${TYPES[i.type]}</span></div><button class="small" data-a="item" data-v="${i.key}">수정·삭제</button></div>`).join('')}</div>
     <div class="card"><h2>병원 휴무일</h2><p>매주: ${s.closedDays.map(d => '일월화수목금토'[d]).join(', ') || '없음'}<br>날짜: ${s.holidays.map(md).join(', ') || '없음'}</p><button data-a="holiday">수정</button></div>
+    <div class="card"><h2>하루가 바뀌는 시각</h2><p>${hourText(s.dayStart)}</p><button data-a="daystart">바꾸기</button></div>
     <div class="card"><h2>백업</h2><div class="row"><button data-a="export">백업 파일 저장</button><button data-a="import">백업 복원</button></div></div>`;
 }
 
@@ -292,6 +295,7 @@ function settingsView() {
 let lastBanners = '';
 let lastToday, lastViewKey, formDirty = false;
 function render() {
+  X = S.index();
   today = C.localDate();
   // 앱을 켜둔 채 날짜가 바뀌면 새 날짜를 보여준다 (어제 칸에 체크하는 것 방지)
   if (lastToday && lastToday !== today) {
@@ -299,7 +303,6 @@ function render() {
     if (ui.month === lastToday.slice(0, 7)) ui.month = today.slice(0, 7);
   }
   lastToday = today;
-  X = S.index();
   const views = { today: todayView, calendar: calendarView, meds: medsView, health: healthView, report: reportView, settings: settingsView };
   // 같은 화면에서 입력 중이거나 저장 전이면 갈아엎지 않는다 (다른 화면으로 가면 항상 새로 그린다)
   const viewKey = `${ui.tab}|${ui.date}`;
@@ -598,8 +601,11 @@ const actions = {
     const s = C.settings(X);
     openDialog(`<h2>병원 휴무일</h2>${[...'일월화수목금토'].map((d, i) => `<label><input type="checkbox" name="w${i}" ${s.closedDays.includes(i) ? 'checked' : ''}>매주 ${d}요일</label>`).join('')}
       ${field('휴무 날짜 (쉼표로 구분, 예: 2027-01-01)', 'holidays', s.holidays.join(', '))}`, f =>
-      S.put('settings', 'settings', { closedDays: [0, 1, 2, 3, 4, 5, 6].filter(i => f['w' + i]), holidays: f.holidays.match(/\d{4}-\d{2}-\d{2}/g) || [] }));
+      S.put('settings', 'settings', { ...C.get(S.index(), 'settings'), closedDays: [0, 1, 2, 3, 4, 5, 6].filter(i => f['w' + i]), holidays: f.holidays.match(/\d{4}-\d{2}-\d{2}/g) || [] }));
   },
+  daystart: () => openDialog(`<h2>하루가 바뀌는 시각</h2><p class="muted">이 시각 전에 챙긴 것은 전날 기록이 되고, 아침 칸은 이 시각부터예요. 가족 모두에게 적용돼요.</p>
+    ${select('시각', 'dayStart', [0, 1, 2, 3, 4, 5, 6, 7, 8].map(h => [h, hourText(h)]), C.settings(X).dayStart)}`,
+    f => S.put('settings', 'settings', { ...C.settings(S.index()), dayStart: +f.dayStart })),
   report: () => { ui.tab = 'report'; scrollTo(0, 0); },
   print: () => print(),
   name: () => askName(),
