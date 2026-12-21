@@ -106,11 +106,11 @@ const pickChips = (e, tops) => tops.length ? `<span class="tops">${tops.map(t =>
   return `<button class="${on ? 'on' : ''}" data-a="rempick" data-v="${esc(t.key)}" aria-pressed="${on}">${esc(t.name)}</button>`; }).join('')}</span>` : '';
 function cell(e, tops, ready) {
   const l = e.log;
-  if (removingSlot(e)) return `<div class="cell${tops.length ? ' topped' : ''}">${pickBox(e)}
+  if (removingSlot(e)) return `<div class="cell c-${e.type}${tops.length ? ' topped' : ''}">${pickBox(e)}
     <div class="info"><div class="nameline"><b>${esc(e.name)}</b>${pickChips(e, tops)}</div></div></div>`;
   const rec = l ? X.byId.get(`log:${ui.date}:${e.key}`) : null;
   const why = l && l.status !== 'done' ? `<span class="why">못 먹음(${esc(l.reason)})${l.note ? ' · ' + esc(l.note) : ''}</span>` : '';
-  return `<div class="cell${tops.length ? ' topped' : ''}">${checkBtn(e, l ? (l.status === 'done' ? '✓' : '✕') : '', isLocked(e))}
+  return `<div class="cell c-${e.type}${tops.length ? ' topped' : ''}">${checkBtn(e, l ? (l.status === 'done' ? '✓' : '✕') : '', isLocked(e))}
     <div class="info"><div class="nameline"><b>${esc(e.name)}</b>${chips(tops)}</div><div class="sub">${origin(e)}${addTop(e)}${why}${l?.level ? `<span>${esc(l.level)}</span>` : ''}${ready ? `<span>${ready}부터</span>` : ''}
       ${l ? `<button class="when" data-a="time" data-k="${esc(e.key)}">${esc(l.at)} ${esc(rec?.by)}</button>` : ''}</div></div></div>`;
 }
