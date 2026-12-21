@@ -28,9 +28,9 @@ label { display:block; margin:8px 0; }
 .slot h2 { font-size:17px; margin:0; }
 .slot > .row:first-child { padding-bottom:4px; }
 .slot > .row:first-child button { min-height:34px; padding:0 8px; font-size:14px; border:0; color:var(--main); font-weight:700; }
-.entry.task { flex-wrap:nowrap; align-items:flex-start; gap:6px; padding:0; min-height:58px; border-top:1px solid #ebe8e0; }
+.entry.task { flex-wrap:nowrap; align-items:flex-start; gap:6px; padding:0; min-height:44px; border-top:1px solid #ebe8e0; }
 .cells { flex:1; min-width:0; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); column-gap:4px; }
-.cell { min-width:0; display:flex; align-items:flex-start; gap:8px; padding:9px 0 7px; }
+.cell { min-width:0; display:flex; align-items:flex-start; gap:7px; padding:7px 0 5px; }
 .task .check { position:relative; flex:none; width:24px; height:24px; min-height:24px; margin:0; border-radius:6px; font-size:16px; line-height:1; border:2px solid #8f9892; }
 .task .check::after { content:''; position:absolute; inset:-11px -8px; } /* 누르는 범위는 넓게 */
 .task .check:disabled { border-style:dashed; opacity:.45; }
@@ -38,7 +38,7 @@ label { display:block; margin:8px 0; }
 .task .check.missed { border-color:var(--warn); }
 .task .info { min-width:0; }
 .task b { display:block; font-size:16px; line-height:24px; overflow-wrap:anywhere; }
-.sub { display:flex; flex-direction:column; align-items:flex-start; gap:2px; font-size:13px; line-height:18px; color:#6b736e; }
+.sub { display:flex; flex-direction:column; align-items:flex-start;font-size:13px; line-height:18px; color:#6b736e; }
 .cell:only-child { grid-column:1 / -1; }
 .cell:only-child .sub { flex-direction:row; flex-wrap:wrap; align-items:center; column-gap:10px; }
 /* 시간대 구분: 아주 연한 배경 (아침 노랑, 점심 하늘, 저녁 보라) */
@@ -49,8 +49,19 @@ label { display:block; margin:8px 0; }
 .nameline { display:flex; flex-wrap:wrap; align-items:center; column-gap:6px; }
 .cell.topped { grid-column:span 2; }
 .tops { display:contents; }
+/* 약 줄: 식전약·식후약·가루약을 자리를 정해 한 줄에. 토핑이 붙어도 넓히지 않고 이름 아래로 내린다.
+   다른 시간대에서 옮겨와 같은 약이 둘이면 같은 세로줄에 쌓는다 */
+.group.med .cells { grid-auto-flow:row dense; }
+.group.med .cell.topped { grid-column:auto; }
+.group.med .c-pre:not(:only-child) { grid-column:1; }
+.group.med .c-post:not(:only-child) { grid-column:2; }
+.group.med .c-powder:not(:only-child) { grid-column:3; }
+.group.med .cell:only-child { grid-column:1 / -1; }
+.group.med .cell, .group.eye .cell { gap:6px; }
+.group button.when { font-size:12px; letter-spacing:-.2px; } /* 시각과 이름이 한 줄에 들어가게 */
+.task.group .more { width:28px; }
 .tops span { background:#f0e6c8; color:var(--text); border-radius:6px; padding:0 6px; font-size:13px; line-height:20px; }
-button.addtop, button.when { min-height:22px; padding:0; border:0; background:none; font-size:13px; line-height:18px; color:#6b736e; text-align:left; }.why { font-size:13px; color:var(--warn); }.stocks .entry:first-child { border-top:0; }
+button.addtop, button.when { min-height:20px; padding:0; border:0; background:none; font-size:13px; line-height:18px; color:#6b736e; text-align:left; }.why { font-size:13px; color:var(--warn); }.stocks .entry:first-child { border-top:0; }
 .stocks button.name { flex:none; border:0; padding:0; font-weight:700; text-align:left; }
 .stocks .info { line-height:1.3; }
 button.fold { width:100%; border:0; padding:0; text-align:left; font-weight:700; }
