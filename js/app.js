@@ -242,12 +242,22 @@ const HEALTH = { water: ['물', ['', '안 마심', '적게', '보통', '많이']
   vomit: ['구토', ['', '없음', '1회', '2회', '3회 이상']] };
 const healthText = h => [h.meal ? `식사량 ${h.meal}` : '', ...Object.entries(HEALTH).filter(([k]) => h[k]).map(([k, v]) => `${v[0]} ${h[k]}`), h.weight ? `체중 ${h.weight}kg` : '', h.memo].filter(Boolean).join(', ');
 
+// 산책은 하루에 여러 번, 한 번마다 따로 저장한다 (가족이 동시에 적어도 덮어쓰지 않게)
+const walksOn = d => C.rows(X, 'walk').filter(w => w.date === d).sort((a, b) => sinceStart(a.at) - sinceStart(b.at));
+const walkText = ws => ws.length ? `산책 ${ws.length}회 ${ws.reduce((n, w) => n + w.minutes, 0)}분` : '';
+const walkList = () => walksOn(ui.date).map(w => `<div class="entry line"><div class="info"><b>${esc(w.at)}</b> · ${w.minutes}분 <span class="muted">${esc(w.by)}</span></div>
+  <button class="small danger" data-a="walkdel" data-v="${w.id}">삭제</button></div>`).join('') || '<p class="muted">아직 기록이 없어요.</p>';
+
 function healthView() {
   const h = C.get(X, 'health:' + ui.date) || {};
   return `<h1>건강 기록</h1>
     <div class="row between"><button data-a="day" data-v="-1">◀</button><b>${md(ui.date)}</b><button data-a="day" data-v="1">▶</button></div>
     <form class="card" id="health">${Object.entries(HEALTH).map(([k, [label, opts]]) => select(label, k, opts.map(o => [o, o || '선택 안 함']), h[k] || '')).join('')}
       ${field('체중(kg)', 'weight', h.weight, NUM)}${field('메모', 'memo', h.memo)}<button class="primary">저장</button></form>
+    <div class="card"><h2>산책</h2><div id="walks">${walkList()}</div>
+      <form id="walk"><div class="row walkin">${field('나간 시각', 'at', ui.date === today ? nowTime() : '', 'type="time" required')}${field('걸은 시간(분)', 'minutes', '', 'type="number" min="1" max="600" step="1" inputmode="numeric" required')}</div>
+        <div class="row">${[10, 20, 30, 60].map(n => `<button type="button" class="chip" data-a="walkmin" data-v="${n}">${n}분</button>`).join('')}</div>
+        <button class="primary">산책 기록 추가</button></form></div>
     <button data-a="report">병원용 요약 보기 (최근 2주)</button>`;
 }
 
@@ -267,7 +277,8 @@ function reportView() {
         return `${c.status === 'on' ? '복용' : c.status === 'rest' ? `단약 ${c.n}일째` : '선택 대기'}${dec?.reason ? ` (${dec.reason})` : ''}`;
       });
       const h = C.get(X, 'health:' + d);
-      return `<tr><td>${d.slice(5)}</td><td>${es.length ? `${done}/${es.length} 완료` : '-'}<br>${[...levels, ...missed].map(esc).join('<br>')}</td><td>${cyc.map(esc).join('<br>')}</td><td>${h ? esc(healthText(h)) : ''}</td></tr>`;
+      const care = [h ? healthText(h) : '', walkText(walksOn(d))].filter(Boolean).join(', ');
+      return `<tr><td>${d.slice(5)}</td><td>${es.length ? `${done}/${es.length} 완료` : '-'}<br>${[...levels, ...missed].map(esc).join('<br>')}</td><td>${cyc.map(esc).join('<br>')}</td><td>${esc(care)}</td></tr>`;
     }).join('')}</table>`;
 }
 
@@ -309,6 +320,7 @@ function render() {
   if (viewKey !== lastViewKey) formDirty = false;
   const typing = document.activeElement?.matches('#view form input, #view form select');
   if (viewKey !== lastViewKey || !(formDirty || typing)) $('#view').innerHTML = views[ui.tab]();
+  else if (ui.tab === 'health') $('#walks').innerHTML = walkList(); // 입력 중이어도 산책 목록은 갱신
   lastViewKey = viewKey;
   const b = ui.tab === 'report' ? '' : banners();
   if (b !== lastBanners) $('#banners').innerHTML = lastBanners = b;
@@ -606,6 +618,8 @@ const actions = {
   daystart: () => openDialog(`<h2>하루가 바뀌는 시각</h2><p class="muted">이 시각 전에 챙긴 것은 전날 기록이 되고, 아침 칸은 이 시각부터예요. 가족 모두에게 적용돼요.</p>
     ${select('시각', 'dayStart', [0, 1, 2, 3, 4, 5, 6, 7, 8].map(h => [h, hourText(h)]), C.settings(X).dayStart)}`,
     f => S.put('settings', 'settings', { ...C.settings(S.index()), dayStart: +f.dayStart })),
+  walkmin: v => { $('#walk [name=minutes]').value = v; formDirty = true; },
+  walkdel: v => undoable('산책 기록을 지웠어요', () => S.del(v)),
   report: () => { ui.tab = 'report'; scrollTo(0, 0); },
   print: () => print(),
   name: () => askName(),
@@ -719,6 +733,17 @@ document.addEventListener('submit', async ev => {
     ev.preventDefault();
     S.put('health:' + ui.date, 'health', { ...C.get(X, 'health:' + ui.date), date: ui.date, ...Object.fromEntries(new FormData(ev.target)) });
     formDirty = false; document.activeElement?.blur(); render(); alert('저장했어요.');
+  }
+  if (ev.target.id === 'walk') {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    S.put(uid('walk'), 'walk', { date: ui.date, at: f.get('at'), minutes: +f.get('minutes') });
+    ev.target.reset();
+    document.activeElement?.blur();
+    // 위의 건강 입력을 저장하기 전이면 그대로 둔다
+    formDirty = [...document.querySelectorAll('#health input, #health select')]
+      .some(el => el.options ? ![...el.options].find(o => o.selected).defaultSelected && el.value !== '' : el.value !== el.defaultValue);
+    render();
   }
   if (ev.target.id === 'push') {
     ev.preventDefault();
