@@ -13,7 +13,23 @@ export const MED_TYPES = ['pre', 'post', 'powder'];
 export const HOSPITAL_TYPES = ['pre', 'post', 'powder', 'fluid'];
 // 남은 양은 약, 수액, 영양캔만 계산한다
 export const tracked = it => !!it && ([...MED_TYPES, 'fluid'].includes(it.type) || it.key === 'can');
-const ORDER = { pre: 1, food: 2, topping: 3, powder: 4, post: 5, eye: 6, fluid: 7, poop: 8 };
+const ORDER = { pre: 1, food: 2, topping: 3, powder: 4, post: 5, eye: 6, fluid: 7, etc: 8, poop: 9 };
+
+// 새 항목의 이름을 보고 종류를 짐작한다. 위에서부터 먼저 맞는 것. 모르면 기타(체크만)
+const NAME_TYPES = [
+  ['eye', /안약|점안|안연고|눈물/],
+  ['fluid', /수액/],
+  ['poop', /똥|대변|배변|응가/],
+  ['pre', /식전.*약/],
+  ['powder', /가루약/],
+  ['post', /약(?!간)/],
+  ['food', /밥|사료|죽$|식사/],
+  ['topping', /토핑|간식|캔|치즈|고구마|호박|당근|브로콜리|양배추|두부|사과|바나나|블루베리|닭|오리|고기|연어|참치|생선|황태|북어|계란|달걀|노른자|요거트|요구르트|우유|츄르|육포|트릿|껌|파우치/],
+];
+export const guessType = name => {
+  const n = name.replace(/\s/g, '').replace(/치약/g, '');
+  return NAME_TYPES.find(([, re]) => re.test(n))?.[0] || 'etc';
+};
 
 export function defaults(today) {
   const out = [];

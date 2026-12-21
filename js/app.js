@@ -8,7 +8,8 @@ const uid = p => `${p}:${Date.now().toString(36)}${Math.random().toString(36).sl
 const md = d => `${+d.slice(5, 7)}월 ${+d.slice(8)}일(${'일월화수목금토'[C.weekday(d)]})`;
 const when = n => n > 0 ? `${n}일 남음` : n === 0 ? '오늘' : `${-n}일 지남`;
 const hourText = h => h === 0 ? '밤 12시(자정)' : `${h < 6 ? '새벽' : '오전'} ${h}시`;
-const TYPES = { pre: '식전약', post: '식후약', powder: '가루약', eye: '안약', fluid: '수액', food: '밥', topping: '토핑', poop: '똥' };
+const TYPES = { pre: '식전약', post: '식후약', powder: '가루약', eye: '안약', fluid: '수액', food: '밥', topping: '토핑', etc: '기타', poop: '똥' };
+const UNITS = { pre: '알', post: '알', powder: '포', eye: '방울', fluid: 'mL', food: 'g', topping: '개', etc: '번', poop: '번' };
 // 체크할 때 창에서 고르는 것
 const LEVELS = { food: { ask: '얼마나 먹었나요?', opts: ['다 먹음', '절반', '조금'] } };
 
@@ -79,16 +80,16 @@ function banners() {
 
 // ---------- 체크리스트 ----------
 const CAN_TOP = ['food', 'pre', 'post', 'powder']; // 토핑을 섞을 수 있는 종류
-const TOPPING_ONLY = ['cheese', 'sweetpotato', 'chicken', 'can']; // "+ 토핑" 으로만 넣는 항목
 // 체크 화면의 모든 줄은 같은 틀을 쓴다: 이름 | 동그라미 칸 3개 | ⋯ (동그라미가 세로로 나란히 선다)
 const chips = tops => tops.length ? `<span class="tops">${tops.map(t => `<span>${esc(t.name)}</span>`).join('')}</span>` : '';
 const addTop = e => !e.log && CAN_TOP.includes(e.type) ? `<button class="addtop" data-a="topping" data-k="${esc(e.key)}">+ 토핑</button>` : '';
 const checkBtn = (e, text, locked) => `<button class="check ${e.log?.status || ''}" data-a="check" data-k="${esc(e.key)}" aria-label="${esc(e.name)} ${e.log ? '체크 취소' : '완료'}"${locked ? ' disabled' : ''}>${text}</button>`;
 // 순서 잠금: 같은 시간대의 첫 안약을 먼저 체크해야 나머지 안약을 체크할 수 있다.
 // '못 먹음'으로 남긴 것도 처리한 것으로 본다
+const isBasicEye = e => /^eye[123]$/.test(e.itemId);
 function isLocked(e) {
-  if (e.log || e.type !== 'eye') return false;
-  const first = groupEntries('eye', C.dayEntries(X, ui.date, today).filter(x => x.slot === e.slot))[0];
+  if (e.log || !isBasicEye(e)) return false;
+  const first = groupEntries('eye', C.dayEntries(X, ui.date, today).filter(x => x.slot === e.slot)).find(isBasicEye);
   return !!first && first.key !== e.key && !first.log;
 }
 // 모든 줄은 같은 구조: 네모 체크박스 · 이름, 그 아래에 토핑·시각. 끝에는 ⋯ 자리
@@ -108,11 +109,11 @@ const pickChips = (e, tops) => tops.length ? `<span class="tops">${tops.map(t =>
   return `<button class="${on ? 'on' : ''}" data-a="rempick" data-v="${esc(t.key)}" aria-pressed="${on}">${esc(t.name)}</button>`; }).join('')}</span>` : '';
 function cell(e, tops, ready) {
   const l = e.log;
-  if (removingSlot(e)) return `<div class="cell c-${e.type}${tops.length ? ' topped' : ''}">${pickBox(e)}
+  if (removingSlot(e)) return `<div class="cell k-${esc(e.itemId)}${tops.length ? ' topped' : ''}">${pickBox(e)}
     <div class="info"><div class="nameline"><b>${esc(e.name)}</b>${pickChips(e, tops)}</div></div></div>`;
   const rec = l ? X.byId.get(`log:${ui.date}:${e.key}`) : null;
   const why = l && l.status !== 'done' ? `<span class="why">못 먹음(${esc(l.reason)})${l.note ? ' · ' + esc(l.note) : ''}</span>` : '';
-  return `<div class="cell c-${e.type}${tops.length ? ' topped' : ''}">${checkBtn(e, l ? (l.status === 'done' ? '✓' : '✕') : '', isLocked(e))}
+  return `<div class="cell k-${esc(e.itemId)}${tops.length ? ' topped' : ''}">${checkBtn(e, l ? (l.status === 'done' ? '✓' : '✕') : '', isLocked(e))}
     <div class="info"><div class="nameline"><b>${esc(e.name)}</b>${chips(tops)}</div><div class="sub">${origin(e)}${addTop(e)}${why}${l?.level ? `<span>${esc(l.level)}</span>` : ''}${ready ? `<span>${ready}부터</span>` : ''}
       ${l ? `<button class="when" data-a="time" data-k="${esc(e.key)}">${esc(l.at)} ${esc(rec?.by)}</button>` : ''}</div></div></div>`;
 }
@@ -136,7 +137,7 @@ const GROUPS = { med: { title: '약', types: C.FIXED_TYPES }, eye: { title: '안
 const groupOf = e => Object.keys(GROUPS).find(g => GROUPS[g].types.includes(e.type));
 function groupEntries(g, es) {
   return es.filter(e => groupOf(e) === g)
-    .sort((a, b) => C.FIXED_TYPES.indexOf(a.type) - C.FIXED_TYPES.indexOf(b.type) || a.name.localeCompare(b.name, 'ko', { numeric: true }));
+    .sort((a, b) => C.FIXED_TYPES.indexOf(a.type) - C.FIXED_TYPES.indexOf(b.type) || (g === 'eye' ? isBasicEye(b) - isBasicEye(a) : 0) || a.name.localeCompare(b.name, 'ko', { numeric: true }));
 }
 function groupRow(g, slot, list, inSlot, ready) {
   const items = groupEntries(g, list);
@@ -163,7 +164,7 @@ function groupRow(g, slot, list, inSlot, ready) {
           <button class="danger" data-a="remsel" ${picked ? '' : 'disabled'}>${picked ? `${picked}개 ` : ''}삭제</button></div>` : ''}
         ${open ? `<div class="addpanel"><div class="row"><button data-a="repeat" data-v="0" class="${ui.repeat ? '' : 'on'}">오늘만</button>
           <button data-a="repeat" data-v="1" class="${ui.repeat ? 'on' : ''}">매일</button></div>
-          <div class="row">${C.items(X).filter(i => !TOPPING_ONLY.includes(i.key)).map(i => `<button data-a="pick" data-v="${i.key}" class="${ui.picks.has(i.key) ? 'on' : ''}" aria-pressed="${ui.picks.has(i.key)}">${ui.picks.has(i.key) ? '✓ ' : ''}${esc(i.name)}</button>`).join('')}</div>
+          <div class="row">${C.items(X).filter(i => i.type !== 'topping').map(i => `<button data-a="pick" data-v="${i.key}" class="${ui.picks.has(i.key) ? 'on' : ''}" aria-pressed="${ui.picks.has(i.key)}">${ui.picks.has(i.key) ? '✓ ' : ''}${esc(i.name)}</button>`).join('')}<button data-a="newitem" aria-label="새 항목 만들기">+</button></div>
           <div class="row"><button class="primary" data-a="addsel" ${ui.picks.size ? '' : 'disabled'}>${ui.picks.size ? `${ui.picks.size}개 ` : ''}추가</button></div></div>` : ''}
         ${list.map(e => {
           const g = groupOf(e);
@@ -439,6 +440,20 @@ const actions = {
     }
     ui.picks.clear();
     ui.addSlot = null;
+  },
+  // 이름만 적으면 종류를 짐작해 채운다. 틀리면 바꿀 수 있다
+  newitem: () => {
+    openDialog(`<h2>새 항목</h2>${field('이름', 'name', '', 'type="text" required maxlength="20"')}
+      ${select('종류 (이름을 보고 자동 선택)', 'kind', Object.entries(TYPES), 'etc')}`, f => {
+      const name = f.name.trim();
+      if (!name) return;
+      const same = C.items(X).find(i => i.name === name);
+      const type = same?.type || f.kind;
+      const key = same?.key || Date.now().toString(36);
+      if (!same) S.put('item:' + key, 'item', { key, name, type, unit: UNITS[type], dose: type === 'fluid' ? 70 : 1, order: Date.now(), ...(type === 'fluid' && { packSize: 500 }) });
+      if (type === 'topping') alert(`'${name}'은(는) 토핑이에요. 밥·약의 "+ 토핑"에서 고를 수 있어요.`);
+      else ui.picks.add(key);
+    });
   },
   check: (_, el) => {
     const e = entry(el.dataset.k);
@@ -754,6 +769,13 @@ document.addEventListener('submit', async ev => {
 });
 for (const type of ['input', 'change']) $('#view').addEventListener(type, ev => { if (ev.target.closest('form')) formDirty = true; });
 $('#dlg').addEventListener('close', () => render());
+// 새 항목 창: 종류를 직접 고르기 전까지는 이름에 맞춰 바꾼다
+$('#dlg').addEventListener('input', ev => {
+  const kind = $('#dlg [name=kind]');
+  if (!kind) return;
+  if (ev.target === kind) kind.dataset.picked = '1';
+  else if (!kind.dataset.picked) kind.value = C.guessType(ev.target.value);
+});
 $('#dlg').addEventListener('change', ev => {
   if (ev.target.name !== 'type') return;
   $('#qty').hidden = noQty(ev.target.value);
