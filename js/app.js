@@ -150,6 +150,7 @@ function groupRow(g, slot, list, inSlot, ready) {
   return `<div class="row between"><button data-a="day" data-v="-1" aria-label="전날">◀</button>
     <h1>${md(ui.date)}${ui.date === today ? ' 오늘' : ''}</h1><button data-a="day" data-v="1" aria-label="다음날">▶</button></div>
     ${ui.date !== today ? '<button data-a="gotoday">오늘로 가기</button>' : ''}
+    ${C.items(X).length ? '' : '<div class="card muted">아직 항목이 없어요. 아래 아침·점심·저녁 칸의 <b>+ 추가</b>를 누르고, 목록 맨 끝의 <b>+</b>로 약·밥·간식 이름을 적어보세요.</div>'}
     ${C.slots(X).map(s => {
       const inSlot = es.filter(e => e.view === s.key);
       const list = inSlot.filter(e => !e.parent || !inSlot.some(p => p.key === e.parent));
@@ -638,6 +639,8 @@ const actions = {
   report: () => { ui.tab = 'report'; scrollTo(0, 0); },
   print: () => print(),
   name: () => askName(),
+  startnew: () => { S.startEmpty(); $('#dlg').close(); },
+  startsample: () => { S.keepSample(); $('#dlg').close(); },
   create: async () => { if (!S.state.name) return askName(); await S.createFamily(); },
   join: () => {
     if (!S.state.name) return askName();
@@ -729,9 +732,21 @@ function inviteJoin() {
   if (S.cloudReady && !S.state.family && location.hash.startsWith('#join=')) setTimeout(() => actions.join(), 0);
 }
 
+// 처음 설치한 사람에게: 새 체크리스트로 시작할지, 예시 항목으로 시작할지
+function askStart() {
+  if (!S.state.setup || S.state.family) return;
+  openDialog(`<h2>어떻게 시작할까요?</h2>
+    <p class="muted">우리 강아지에 맞게 항목을 직접 만들 수 있어요.</p>
+    <div class="col"><button class="primary" data-a="startnew">새 체크리스트 만들기</button>
+    <p class="muted">비어 있는 체크리스트로 시작해요. 아침·점심·저녁 칸에서 항목을 직접 만들어요.</p>
+    <button data-a="startsample">예시 항목으로 시작</button>
+    <p class="muted">식전약·식후약·밥·토핑 등이 미리 들어 있어요. 필요 없으면 지우면 돼요.</p>
+    <button data-a="join">가족 코드로 참여</button></div>`);
+}
+
 function askName() {
   openDialog(`<h2>누구신가요?</h2><p class="muted">기록에 표시할 이름이에요.</p>${field('이름 (예: 엄마, 아빠)', 'name', S.state.name, 'required maxlength="10"')}`,
-    f => { S.state.name = f.name.trim(); S.persist(); render(); inviteJoin(); });
+    f => { S.state.name = f.name.trim(); S.persist(); render(); location.hash.startsWith('#join=') ? inviteJoin() : askStart(); });
 }
 
 document.addEventListener('click', async ev => {
@@ -784,7 +799,7 @@ $('#dlg').addEventListener('change', ev => {
 
 S.onChange(render);
 render();
-if (!S.state.name) askName(); else inviteJoin();
+if (!S.state.name) askName(); else if (location.hash.startsWith('#join=')) inviteJoin(); else askStart();
 purgeStock();
 S.connect().then(purgeStock);
 setInterval(render, 60000);

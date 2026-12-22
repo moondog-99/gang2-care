@@ -4,7 +4,7 @@ import * as C from './core.js';
 
 const KEY = 'dogcare-v1';
 const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
-export const state = saved || { records: {}, dirty: {}, name: '', family: null, prefs: {} };
+export const state = saved || { records: {}, dirty: {}, name: '', family: null, prefs: {}, setup: true }; // setup: 처음 설치해서 시작 방식을 아직 안 고름
 if (!saved) for (const r of C.defaults(C.localDate())) state.records[r.id] = r;
 for (const r of C.defaults(C.localDate())) if (r.kind === 'item') state.records[r.id] ||= r;
 
@@ -95,8 +95,17 @@ export async function connect() {
   } catch (e) { net.error = e.message; listener(); }
 }
 
+// 새 체크리스트: 미리 들어 있는 항목과 매일 루틴을 치우고 아침·점심·저녁 칸만 남긴다
+export function startEmpty() {
+  for (const r of C.defaults(C.localDate())) if (r.kind === 'item' || r.kind === 'routine') state.records[r.id] = { ...r, ts: 2, deleted: true };
+  state.setup = false;
+  changed();
+}
+export function keepSample() { state.setup = false; persist(); }
+
 export async function createFamily() {
   await client();
+  state.setup = false;
   const { data, error } = await sb.rpc('create_family', { member_name: state.name });
   if (error) throw error;
   state.family = { id: data[0].family_id, code: data[0].code };
@@ -111,7 +120,7 @@ export async function joinFamily(code) {
   const { data, error } = await sb.rpc('join_family', { join_code: clean, member_name: state.name });
   if (error) throw error;
   // 가족의 기록을 그대로 받는다
-  state.records = {}; state.dirty = {};
+  state.records = {}; state.dirty = {}; state.setup = false;
   for (const r of C.defaults(C.localDate())) state.records[r.id] = r;
   state.family = { id: data, code: clean };
   persist();
