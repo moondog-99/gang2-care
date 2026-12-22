@@ -126,3 +126,5 @@ body:has(#undo:not([hidden])) main { padding-bottom:calc(140px + env(safe-area-i
 .task .check.pick.on { background:var(--warn); color:#fff; font-weight:700; }
 .tops button { min-height:24px; padding:0 8px; border:1.5px solid var(--warn); border-radius:6px; background:#fff; font-size:13px; line-height:20px; }
 .tops button.on { background:var(--warn); color:#fff; }
+.col { display:flex; flex-direction:column; gap:8px; }
+.col .muted { margin:0 0 6px; }
