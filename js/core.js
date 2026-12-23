@@ -7,6 +7,10 @@ export const weekday = d => new Date(d + 'T00:00:00Z').getUTCDay();
 export const DAY_START = 5;
 let dayStart = DAY_START; // index() 가 가족 설정값으로 맞춘다
 export const dayStartHour = () => dayStart;
+// 점심·저녁 칸이 시작하는 시각. 설정에 없으면 통상 기준(점심 11시, 저녁 17시)
+export const NOON_START = 11, EVE_START = 17;
+let noonStart = NOON_START, eveStart = EVE_START;
+const hhmm = h => String(h).padStart(2, '0') + ':00';
 export const localDate = (t = Date.now()) => new Date(t + (9 - dayStart) * 3600000).toISOString().slice(0, 10);
 
 export const MED_TYPES = ['pre', 'post', 'powder'];
@@ -55,6 +59,8 @@ export function index(records) {
     if (!r.deleted) (x.kinds[r.kind] ||= []).push(r);
   }
   dayStart = get(x, 'settings')?.dayStart ?? DAY_START;
+  noonStart = get(x, 'settings')?.noonStart ?? NOON_START;
+  eveStart = get(x, 'settings')?.eveStart ?? EVE_START;
   return x;
 }
 const list = (x, kind) => x.kinds[kind] || [];
@@ -139,8 +145,8 @@ export function dayEntries(x, date, today) {
   return [...out.values()].filter(e => !e.parent || e.log || out.has(e.parent)).sort((a, b) => (ORDER[a.type] - ORDER[b.type]) || a.name.localeCompare(b.name, 'ko'));
 }
 
-// 시각이 속한 시간대: 아침 하루 시작~11:59, 점심 12:00~17:59, 저녁 18:00~다음 날 하루 시작 전
-export const slotAt = t => t >= `0${dayStart}:00` && t < '12:00' ? 'morning' : t >= '12:00' && t < '18:00' ? 'noon' : 'evening';
+// 시각이 속한 시간대: 아침 하루 시작~점심 전, 점심 점심 시작~저녁 전, 저녁 저녁 시작~다음 날 하루 시작 전
+export const slotAt = t => t >= hhmm(dayStart) && t < hhmm(noonStart) ? 'morning' : t >= hhmm(noonStart) && t < hhmm(eveStart) ? 'noon' : 'evening';
 // 체크 화면에서 보여줄 시간대. 완료한 것은 완료 시각의 시간대로 옮긴다 (저장된 시간대는 그대로).
 // 지난 날짜를 나중에 체크한 것은 그 시각에 먹인 것이 아니므로 옮기지 않는다
 export function shownSlot(e, date) {
@@ -199,7 +205,7 @@ export function runOut(x, key, today) {
   return null;
 }
 
-export const settings = x => ({ closedDays: [], holidays: [], dayStart: DAY_START, ...get(x, 'settings') });
+export const settings = x => ({ closedDays: [], holidays: [], dayStart: DAY_START, noonStart: NOON_START, eveStart: EVE_START, ...get(x, 'settings') });
 
 export function warnings(x, today) {
   const out = [];

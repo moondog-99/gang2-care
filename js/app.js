@@ -7,6 +7,7 @@ const nowTime = () => new Date().toTimeString().slice(0, 5);
 const uid = p => `${p}:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const md = d => `${+d.slice(5, 7)}월 ${+d.slice(8)}일(${'일월화수목금토'[C.weekday(d)]})`;
 const when = n => n > 0 ? `${n}일 남음` : n === 0 ? '오늘' : `${-n}일 지남`;
+const clockText = h => h < 12 ? `오전 ${h}시` : h === 12 ? '낮 12시' : `오후 ${h - 12}시`;
 const hourText = h => h === 0 ? '밤 12시(자정)' : `${h < 6 ? '새벽' : '오전'} ${h}시`;
 const TYPES = { pre: '식전약', post: '식후약', powder: '가루약', eye: '안약', fluid: '수액', food: '밥', topping: '토핑', etc: '기타', poop: '똥' };
 const UNITS = { pre: '알', post: '알', powder: '포', eye: '방울', fluid: 'mL', food: 'g', topping: '개', etc: '번', poop: '번' };
@@ -301,6 +302,7 @@ function settingsView() {
     <div class="card"><button class="fold" data-a="names" aria-expanded="${ui.showNames}">${ui.showNames ? '▼' : '▶'} 항목 이름 관리</button>${!ui.showNames ? '' : C.items(X).map(i => `<div class="entry"><div class="info">${esc(i.name)} <span class="muted">${TYPES[i.type]}</span></div><button class="small" data-a="item" data-v="${i.key}">수정·삭제</button></div>`).join('')}</div>
     <div class="card"><h2>병원 휴무일</h2><p>매주: ${s.closedDays.map(d => '일월화수목금토'[d]).join(', ') || '없음'}<br>날짜: ${s.holidays.map(md).join(', ') || '없음'}</p><button data-a="holiday">수정</button></div>
     <div class="card"><h2>하루가 바뀌는 시각</h2><p>${hourText(s.dayStart)}</p><button data-a="daystart">바꾸기</button></div>
+    <div class="card"><h2>아침·점심·저녁 나누기</h2><p>🌅 아침 ${hourText(s.dayStart)}부터<br>☀️ 점심 ${clockText(s.noonStart)}부터<br>🌙 저녁 ${clockText(s.eveStart)}부터</p><button data-a="slotsplit">바꾸기</button></div>
     <div class="card"><h2>백업</h2><div class="row"><button data-a="export">백업 파일 저장</button><button data-a="import">백업 복원</button></div></div>`;
 }
 
@@ -631,6 +633,10 @@ const actions = {
       ${field('휴무 날짜 (쉼표로 구분, 예: 2027-01-01)', 'holidays', s.holidays.join(', '))}`, f =>
       S.put('settings', 'settings', { ...C.get(S.index(), 'settings'), closedDays: [0, 1, 2, 3, 4, 5, 6].filter(i => f['w' + i]), holidays: f.holidays.match(/\d{4}-\d{2}-\d{2}/g) || [] }));
   },
+  slotsplit: () => openDialog(`<h2>아침·점심·저녁 나누기</h2><p class="muted">체크한 시각이 어느 칸에 들어갈지 정해요. 아침은 하루가 바뀌는 시각부터이고, 저녁은 다음 날 그 시각 전까지예요. 가족 모두에게 적용돼요.</p>
+    ${select('점심 시작', 'noonStart', [9, 10, 11, 12, 13, 14].map(h => [h, clockText(h)]), C.settings(X).noonStart)}
+    ${select('저녁 시작', 'eveStart', [15, 16, 17, 18, 19, 20, 21].map(h => [h, clockText(h)]), C.settings(X).eveStart)}`,
+    f => S.put('settings', 'settings', { ...C.settings(S.index()), noonStart: +f.noonStart, eveStart: +f.eveStart })),
   daystart: () => openDialog(`<h2>하루가 바뀌는 시각</h2><p class="muted">이 시각 전에 챙긴 것은 전날 기록이 되고, 아침 칸은 이 시각부터예요. 가족 모두에게 적용돼요.</p>
     ${select('시각', 'dayStart', [0, 1, 2, 3, 4, 5, 6, 7, 8].map(h => [h, hourText(h)]), C.settings(X).dayStart)}`,
     f => S.put('settings', 'settings', { ...C.settings(S.index()), dayStart: +f.dayStart })),
