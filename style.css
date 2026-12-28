@@ -49,6 +49,7 @@ label { display:block; margin:8px 0; }
 .nameline { display:flex; flex-wrap:wrap; align-items:center; column-gap:6px; }
 .cell.topped { grid-column:span 2; }
 .tops { display:contents; }
+.sub button.cleartop { color:var(--warn); white-space:nowrap; min-height:34px; }
 /* 약 줄: 식전약·식후약·가루약을 자리를 정해 한 줄에. 토핑이 붙어도 넓히지 않고 이름 아래로 내린다.
    다른 시간대에서 옮겨와 같은 약이 둘이면 같은 세로줄에 쌓는다 */
 .group.med .cells { grid-auto-flow:row dense; }
