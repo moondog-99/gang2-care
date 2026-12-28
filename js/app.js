@@ -15,7 +15,7 @@ const UNITS = { pre: '알', post: '알', powder: '포', eye: '방울', fluid: 'm
 const LEVELS = { food: { ask: '얼마나 먹었나요?', opts: ['다 먹음', '절반', '조금'] } };
 
 S.index(); // 하루가 바뀌는 시각을 먼저 읽는다
-const ui = { tab: 'today', date: C.localDate(), month: C.localDate().slice(0, 7), addSlot: null, repeat: false, showWarnings: false, showNames: false, picking: null, picks: new Set(), rem: null, remAll: false, rems: new Set() };
+const ui = { tab: 'today', date: C.localDate(), month: C.localDate().slice(0, 7), addSlot: null, repeat: false, showWarnings: false, showNames: false, picking: null, pickTops: false, picks: new Set(), rem: null, remAll: false, rems: new Set() };
 let X, today;
 
 // ---------- 창 ----------
@@ -200,8 +200,8 @@ function calendarView() {
 
     <div class="cal">${[...'일월화수목금토'].map(d => `<b>${d}</b>`).join('')}${cells}</div>
     <p class="muted legend">✅ 완료 · 🟡 일부 · ⬜ 미완료 · ❌ 못 먹음 · 🏥 병원 · ⚠ 약 부족</p>
-    ${ui.picking === null ? '<div class="row between"><span class="muted">날짜를 누르면 그날 기록이 보여요.</span><button class="small" data-a="pickdays">삭제</button></div>'
-      : `<div class="row"><b class="grow">${ui.picking ? `${+ui.picking.slice(5, 7)}/${+ui.picking.slice(8)}부터` : '시작 날짜 선택'}</b><button class="small" data-a="wipetops" ${ui.picking ? '' : 'disabled'}>토핑만 삭제</button><button class="small danger" data-a="wipe" ${ui.picking ? '' : 'disabled'}>전부 삭제</button><button class="small" data-a="pickdays">취소</button></div>`}
+    ${ui.picking === null ? '<div class="row between"><span class="muted">날짜를 누르면 그날 기록이 보여요.</span><span class="row"><button class="small" data-a="picktops">토핑 삭제</button><button class="small" data-a="pickdays">삭제</button></span></div>'
+      : `<div class="row"><b class="grow">${ui.picking ? `${+ui.picking.slice(5, 7)}/${+ui.picking.slice(8)}부터` : '시작 날짜 선택'}</b><button class="small danger" data-a="${ui.pickTops ? 'wipetops' : 'wipe'}" ${ui.picking ? '' : 'disabled'}>${ui.pickTops ? '토핑 삭제' : '전부 삭제'}</button><button class="small" data-a="pickdays">취소</button></div>`}
     ${h ? `<div class="card">병원 방문일: <b>${md(h.date)}</b> (${esc(h.name)} 기준)</div>` : ''}
     ${cycleCard()}</div>`;
 }
@@ -389,7 +389,8 @@ const actions = {
     if (ui.picking !== null) { ui.picking = v; return; }
     ui.date = v; ui.tab = 'today'; scrollTo(0, 0);
   },
-  pickdays: () => { ui.picking = ui.picking === null ? '' : null; },
+  pickdays: () => { ui.picking = ui.picking === null ? '' : null; ui.pickTops = false; },
+  picktops: () => { ui.picking = ''; ui.pickTops = true; },
   // 고른 날부터 모든 칸의 토핑만 뺀다. 밥·약과 이미 체크한 기록은 남는다
   wipetops: () => {
     const from = ui.picking;
