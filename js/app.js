@@ -84,6 +84,8 @@ const CAN_TOP = ['food', 'pre', 'post', 'powder']; // 토핑을 섞을 수 있�
 // 체크 화면의 모든 줄은 같은 틀을 쓴다: 이름 | 동그라미 칸 3개 | ⋯ (동그라미가 세로로 나란히 선다)
 const chips = tops => tops.length ? `<span class="tops">${tops.map(t => `<span>${esc(t.name)}</span>`).join('')}</span>` : '';
 const addTop = e => !e.log && CAN_TOP.includes(e.type) ? `<button class="addtop" data-a="topping" data-k="${esc(e.key)}">+ 토핑</button>` : '';
+// 토핑이 여러 개 쌓였을 때 한 번에 뺀다
+const clearTops = (e, tops) => !e.log && tops.length > 1 ? `<button class="addtop cleartop" data-a="topclear" data-k="${esc(e.key)}">토핑 모두 빼기</button>` : '';
 const checkBtn = (e, text, locked) => `<button class="check ${e.log?.status || ''}" data-a="check" data-k="${esc(e.key)}" aria-label="${esc(e.name)} ${e.log ? '체크 취소' : '완료'}"${locked ? ' disabled' : ''}>${text}</button>`;
 // 순서 잠금: 같은 시간대의 첫 안약을 먼저 체크해야 나머지 안약을 체크할 수 있다.
 // '못 먹음'으로 남긴 것도 처리한 것으로 본다
@@ -115,7 +117,7 @@ function cell(e, tops, ready) {
   const rec = l ? X.byId.get(`log:${ui.date}:${e.key}`) : null;
   const why = l && l.status !== 'done' ? `<span class="why">못 먹음(${esc(l.reason)})${l.note ? ' · ' + esc(l.note) : ''}</span>` : '';
   return `<div class="cell k-${esc(e.itemId)}${tops.length ? ' topped' : ''}">${checkBtn(e, l ? (l.status === 'done' ? '✓' : '✕') : '', isLocked(e))}
-    <div class="info"><div class="nameline"><b>${esc(e.name)}</b>${chips(tops)}</div><div class="sub">${origin(e)}${addTop(e)}${why}${l?.level ? `<span>${esc(l.level)}</span>` : ''}${ready ? `<span>${ready}부터</span>` : ''}
+    <div class="info"><div class="nameline"><b>${esc(e.name)}</b>${chips(tops)}</div><div class="sub">${origin(e)}${addTop(e)}${clearTops(e, tops)}${why}${l?.level ? `<span>${esc(l.level)}</span>` : ''}${ready ? `<span>${ready}부터</span>` : ''}
       ${l ? `<button class="when" data-a="time" data-k="${esc(e.key)}">${esc(l.at)} ${esc(rec?.by)}</button>` : ''}</div></div></div>`;
 }
 function entryHtml(e, tops) {
@@ -199,7 +201,7 @@ function calendarView() {
     <div class="cal">${[...'일월화수목금토'].map(d => `<b>${d}</b>`).join('')}${cells}</div>
     <p class="muted legend">✅ 완료 · 🟡 일부 · ⬜ 미완료 · ❌ 못 먹음 · 🏥 병원 · ⚠ 약 부족</p>
     ${ui.picking === null ? '<div class="row between"><span class="muted">날짜를 누르면 그날 기록이 보여요.</span><button class="small" data-a="pickdays">삭제</button></div>'
-      : `<div class="row"><b class="grow">시작 날짜 선택</b><button class="small danger" data-a="wipe" ${ui.picking ? '' : 'disabled'}>${ui.picking ? `${+ui.picking.slice(5, 7)}/${+ui.picking.slice(8)}부터 ` : ''}삭제</button><button class="small" data-a="pickdays">취소</button></div>`}
+      : `<div class="row"><b class="grow">${ui.picking ? `${+ui.picking.slice(5, 7)}/${+ui.picking.slice(8)}부터` : '시작 날짜 선택'}</b><button class="small" data-a="wipetops" ${ui.picking ? '' : 'disabled'}>토핑만 삭제</button><button class="small danger" data-a="wipe" ${ui.picking ? '' : 'disabled'}>전부 삭제</button><button class="small" data-a="pickdays">취소</button></div>`}
     ${h ? `<div class="card">병원 방문일: <b>${md(h.date)}</b> (${esc(h.name)} 기준)</div>` : ''}
     ${cycleCard()}</div>`;
 }
@@ -388,6 +390,22 @@ const actions = {
     ui.date = v; ui.tab = 'today'; scrollTo(0, 0);
   },
   pickdays: () => { ui.picking = ui.picking === null ? '' : null; },
+  // 고른 날부터 모든 칸의 토핑만 뺀다. 밥·약과 이미 체크한 기록은 남는다
+  wipetops: () => {
+    const from = ui.picking;
+    if (!from) return;
+    S.onChange(() => {});
+    undoable(`${md(from)}부터 토핑을 모두 뺐어요`, () => {
+      for (const { id } of C.rows(S.index(), 'routine')) {
+        const r = C.get(S.index(), id);
+        if (r?.parent && !(r.to && r.to < from)) endRoutine('routine', id, from);
+      }
+      for (const r of C.rows(S.index(), 'once')) if (r.parent && r.date >= from) S.del(r.id);
+    });
+    ui.picking = null;
+    S.onChange(render);
+    render();
+  },
   // 고른 날부터 이후의 체크 목록을 모두 지운다. 매일 항목과 가루약 주기는 전날에서 끝나고 지난 기록은 남는다
   wipe: () => {
     const from = ui.picking;
@@ -544,19 +562,33 @@ const actions = {
   topping: (_, el) => {
     const e = entry(el.dataset.k);
     openDialog(`<h2>${esc(e.name)}에 섞을 토핑</h2>
-      <div class="row">${C.items(X).filter(i => i.type === 'topping').map(i => `<button type="button" data-a="toppick" data-v="${i.key}" aria-pressed="false">${esc(i.name)}</button>`).join('')}</div>
+      <div class="row">${C.items(X).filter(i => i.type === 'topping').map(i => toppingsOf(e).some(t => t.itemId === i.key)
+        ? `<button type="button" disabled>${esc(i.name)} (이미 있음)</button>`
+        : `<button type="button" data-a="toppick" data-v="${i.key}" aria-pressed="false">${esc(i.name)}</button>`).join('')}</div>
       <div class="row" style="margin-top:10px"><button type="button" class="primary" data-a="addtop" data-k="${esc(e.key)}" disabled>추가</button></div>
       ${e.source === 'cycle' ? '<p class="muted">가루약 쉬는 날에는 이 토핑도 안 보여요.</p>' : ''}`);
   },
   // 붙는 항목이 매일 나오면 토핑도 매일, 하루짜리면 그날만
   addtop: (_, el) => {
     const e = entry(el.dataset.k);
+    const have = new Set(toppingsOf(e).map(t => t.itemId)); // 창을 연 사이 다른 가족이 넣었을 수 있다
     for (const b of [...$('#dlg').querySelectorAll('[data-a=toppick][aria-pressed=true]')]) {
+      if (have.has(b.dataset.v)) continue;
       const t = { itemId: b.dataset.v, slot: e.slot, amount: C.item(X, b.dataset.v).dose, parent: e.key };
-      if (e.source === 'daily' || e.source === 'cycle') S.put(uid('routine'), 'routine', { ...t, from: ui.date, to: null });
-      else S.put(uid('once'), 'once', { date: ui.date, ...t });
+      if (e.source !== 'daily' && e.source !== 'cycle') { S.put(uid('once'), 'once', { date: ui.date, ...t }); continue; }
+      // 뒤 날짜에 이미 넣어 둔 같은 토핑은 지워야 그날부터 두 개가 되지 않는다
+      for (const r of C.rows(S.index(), 'routine')) if (r.parent === e.key && r.itemId === t.itemId && r.from > ui.date) S.del(r.id);
+      // 오늘만 뺐던 매일 토핑은 새로 만들지 않고 되살린다
+      const old = C.rows(S.index(), 'routine').find(r => r.parent === e.key && r.itemId === t.itemId && r.from <= ui.date && (!r.to || r.to >= ui.date));
+      if (old) S.del(`skip:${ui.date}:${t.itemId}-${old.slot}-r-${old.id}`);
+      else S.put(uid('routine'), 'routine', { ...t, from: ui.date, to: null });
     }
     $('#dlg').close();
+  },
+  // 보고 있는 날짜부터, 매일 붙는 것까지 뺀다. 지난 기록은 남는다
+  topclear: (_, el) => {
+    const e = entry(el.dataset.k);
+    undoable(`${e.name} 토핑을 모두 뺐어요`, () => moveToppings(e.key, null, ui.date));
   },
   // 토핑은 여러 개를 골라 한 번에 붙인다
   toppick: (_, el) => {
