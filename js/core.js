@@ -15,8 +15,13 @@ export const localDate = (t = Date.now()) => new Date(t + (9 - dayStart) * 36000
 
 export const MED_TYPES = ['pre', 'post', 'powder'];
 export const HOSPITAL_TYPES = ['pre', 'post', 'powder', 'fluid'];
+// 영양캔은 한 끼에 스푼(베스킨라빈스)으로 조금씩 먹는다. 직접 만든 '영양캔' 항목도 같이 본다
+export const isCan = it => !!it && (it.key === 'can' || (it.type === 'topping' && /영양캔/.test((it.name || '').replace(/\s/g, ''))));
+export const SPOONS_PER_MEAL = 1.25; // 1~1.5스푼의 가운데 값
 // 남은 양은 약, 수액, 영양캔만 계산한다
-export const tracked = it => !!it && ([...MED_TYPES, 'fluid'].includes(it.type) || it.key === 'can');
+export const tracked = it => !!it && ([...MED_TYPES, 'fluid'].includes(it.type) || isCan(it));
+// 한 번 먹을 때 재고에서 빠지는 양. 영양캔은 캔 단위(1캔에서 나오는 스푼 수를 모르면 null)
+export const useOf = (it, amount) => !isCan(it) ? amount : it.perCan > 0 ? (it.spoon || SPOONS_PER_MEAL) / it.perCan : null;
 const ORDER = { pre: 1, food: 2, topping: 3, powder: 4, post: 5, eye: 6, fluid: 7, etc: 8, poop: 9 };
 
 // 새 항목의 이름을 보고 종류를 짐작한다. 위에서부터 먼저 맞는 것. 모르면 기타(체크만)
@@ -71,35 +76,21 @@ export const items = x => rows(x, 'item').sort((a, b) => a.order - b.order);
 export const item = (x, key) => get(x, 'item:' + key);
 const active = (r, d) => r.from <= d && (!r.to || d <= r.to);
 
-// 가루약 주기: 복용 onDays → 단약 offMin~offMax (단약 offMin+1일째부터 가족이 선택)
-export function cycleDay(x, c, date, today) {
+// 가루약 주기: 2일 복용 → 3일 단약 고정
+export const ON_DAYS = 2, OFF_DAYS = 3;
+export function cycleDay(x, c, date) {
   if (date < c.from) return null;
-  const key = `cyc|${c.id}|${today}`;
+  const key = `cyc|${c.id}`;
   let m = x.cache.get(key);
-  if (!m) x.cache.set(key, m = { map: new Map(), next: c.from, onLeft: c.onDays, rest: 0 });
+  if (!m) x.cache.set(key, m = { map: new Map(), next: c.from, onLeft: ON_DAYS, rest: 0 });
   while (m.next <= date) {
     const d = m.next;
-    let res;
-    if (m.onLeft > 0) {
-      m.onLeft--; m.rest = 0; res = { status: 'on' };
-    } else {
-      const n = m.rest + 1;
-      const dec = get(x, `decision:${c.id}:${d}`);
-      const start = () => { m.onLeft = c.onDays - 1; m.rest = 0; };
-      const rest = status => { m.rest = n; res = { status, n, over: n > c.offMax }; };
-      if (n <= c.offMin) rest('rest');
-      else if (dec?.choice === 'start') { start(); res = { status: 'on', canRest: true, restDays: n - 1 }; }
-      else if (dec?.choice === 'rest') rest('rest');
-      else if (n === c.offMin + 1 && d < today) rest('rest');
-      else if (n === c.offMin + 1 && d === today) {
-        res = { status: 'pending', n };
-        // 이후 날짜는 "단약 offMin일" 기준으로 예상
-        m.map.set(d, res); m.next = addDays(d, 1); m.onLeft = c.onDays - 1; m.rest = 0;
-        continue;
-      }
-      else { start(); res = { status: 'on', canRest: d >= today, restDays: n - 1 }; }
-    }
-    m.map.set(d, res);
+    // 예전에 가족이 "먹이기·더 쉬기"를 고른 기록은 지난 일정이 밀리지 않게 그대로 따른다
+    const choice = get(x, `decision:${c.id}:${d}`)?.choice;
+    const n = m.rest + 1;
+    if (m.onLeft > 0) { m.onLeft--; m.rest = 0; m.map.set(d, { status: 'on' }); }
+    else if (choice !== 'rest' && (n > OFF_DAYS || (choice === 'start' && n > 2))) { m.onLeft = ON_DAYS - 1; m.rest = 0; m.map.set(d, { status: 'on' }); }
+    else { m.rest = n; m.map.set(d, { status: 'rest', n }); }
     m.next = addDays(d, 1);
   }
   return m.map.get(date);
@@ -107,7 +98,7 @@ export function cycleDay(x, c, date, today) {
 
 export function cyclesOn(x, date, today) {
   return rows(x, 'cycle').filter(c => active(c, date) && item(x, c.itemId))
-    .map(c => ({ cycle: c, ...cycleDay(x, c, date, today) }));
+    .map(c => ({ cycle: c, ...cycleDay(x, c, date) }));
 }
 
 function logsByDate(x) {
@@ -172,7 +163,8 @@ export function dayStatus(x, date, today) {
 
 // 재고를 센 시점 이후의 추가분과 사용분을 반영
 export function stockLeft(x, key) {
-  if (!tracked(item(x, key))) return null;
+  const it = item(x, key);
+  if (!tracked(it) || useOf(it, 1) === null) return null;
   const st = rows(x, 'stock').filter(s => s.itemId === key).sort((a, b) => a.at - b.at);
   const base = st.filter(s => s.type === 'set').pop();
   if (!base) return null;
@@ -183,7 +175,7 @@ export function stockLeft(x, key) {
     if (l.status === 'missed' && !l.wasted) continue;
     // 지난 날짜를 나중에 체크하면 그 날짜의 사용으로 계산
     const used = localDate(l.created) === l.date ? l.created : Date.parse(addDays(l.date, 1) + 'T00:00:00+09:00') + dayStart * 3600000 - 60000;
-    if (used > base.at) left -= l.amount;
+    if (used > base.at) left -= useOf(it, l.amount);
   }
   return Math.round(left * 100) / 100;
 }
@@ -192,14 +184,17 @@ export function stockLeft(x, key) {
 export function runOut(x, key, today) {
   let left = stockLeft(x, key);
   if (left === null) return null;
+  const it = item(x, key);
   for (let i = 0; i <= 365; i++) {
     const d = addDays(today, i);
-    const pending = cyclesOn(x, d, today).filter(c => c.status === 'pending')
-      .flatMap(c => c.cycle.slots.map(() => ({ itemId: c.cycle.itemId, amount: c.cycle.amount })));
-    for (const e of [...dayEntries(x, d, today), ...pending]) {
-      if (e.itemId !== key || e.log) continue;
-      if (left < e.amount - 1e-9) return d;
-      left -= e.amount;
+    let es = dayEntries(x, d, today).filter(e => e.itemId === key);
+    // 수액은 여러 칸에 있어도 하루 한 번만 맞는다. 이미 맞은 날은 더 세지 않는다
+    if (it.type === 'fluid') es = es.some(e => e.log?.status === 'done') ? [] : es.filter(e => !e.log).slice(0, 1);
+    for (const e of es) {
+      if (e.log) continue;
+      const use = useOf(it, e.amount);
+      if (left < use - 0.005) return d;
+      left -= use;
     }
   }
   return null;
