@@ -230,9 +230,9 @@ function medsView() {
       const left = C.stockLeft(X, i.key);
       const out = C.runOut(X, i.key, today);
       const soon = i.type === 'fluid' ? left !== null && left <= packSize(i) : !!out && C.diffDays(today, out) <= 5;
-      const amount = left === null ? (can && !(i.perCan > 0) ? '1캔 스푼 수 미입력' : '남은 양 미입력') : can ? `${left}캔` : amountText(i, left);
+      const amount = left === null ? '남은 양 미입력' : can ? `${left}캔` : amountText(i, left);
       const note = [out ? (out <= today ? '오늘 부족' : `${+out.slice(5, 7)}/${+out.slice(8)}부터 부족`) : '',
-        can && i.perCan > 0 ? `한 끼 ${i.spoon || C.SPOONS_PER_MEAL}스푼 · 1캔 ${i.perCan}스푼` : ''].filter(Boolean).join(' · ');
+        can ? `한 끼 ${i.spoon || C.SPOONS_PER_MEAL}스푼(약 ${Math.round((i.spoon || C.SPOONS_PER_MEAL) * (i.spoonG || C.SPOON_G))}g) · 1캔 약 ${Math.round(C.spoonsPerCan(i))}스푼` : ''].filter(Boolean).join(' · ');
       return `<div class="entry line card stock${soon ? ' soon' : ''}"><div class="info"><button class="name" data-a="item" data-v="${i.key}">${esc(i.name)} ✎</button>
         <div class="amount${left === null ? ' none' : ''}">${amount}</div>${note ? `<div class="muted note">${note}</div>` : ''}</div>
         <button class="small" data-a="stock" data-v="${i.key}" data-t="set">입력</button>${left === null ? '' : `<button class="small" data-a="stock" data-v="${i.key}" data-t="add" aria-label="${esc(i.name)} 더 받았어요">+</button>`}</div>`;
@@ -601,13 +601,13 @@ const actions = {
     openDialog(`<h2>${v ? '항목 수정' : '새 항목'}</h2>${field('이름', 'name', i.name, 'required')}
       ${select('종류', 'type', Object.entries(TYPES), i.type)}<div id="qty" ${noQty(i.type) ? 'hidden' : ''}>${field('단위(알, 포, g, mL, 캔)', 'unit', i.unit)}
       ${field('1회 양 (남은 양 계산에만 사용)', 'dose', i.dose, NUM + ' required')}</div>
-      ${C.isCan(i) ? field('한 끼에 먹는 양(베스킨라빈스 스푼)', 'spoon', i.spoon || C.SPOONS_PER_MEAL, NUM + ' required') + field('1캔에서 나오는 스푼 수', 'perCan', i.perCan || '', 'type="number" step="0.5" min="1" inputmode="decimal"') : ''}
+      ${C.isCan(i) ? field('한 끼에 먹는 양(베스킨라빈스 스푼)', 'spoon', i.spoon || C.SPOONS_PER_MEAL, NUM + ' required') + field('1스푼 무게(g)', 'spoonG', i.spoonG || C.SPOON_G, NUM + ' required') + field('1캔 용량(g)', 'canG', i.canG || C.CAN_G, NUM + ' required') : ''}
       <div id="pack" ${i.type === 'fluid' ? '' : 'hidden'}>${field('1팩 용량(mL)', 'packSize', i.packSize || 500, 'type="number" min="1"')}<p class="muted">수액의 1회 양은 합친 양이에요. (35mL씩 2번이면 70)</p></div>
       ${v ? '<button type="button" class="danger" data-a="itemdel" data-v="' + v + '">이 항목 삭제</button>' : ''}`, f => {
       const key = v || Date.now().toString(36);
       if (f.type === 'fluid') f.unit = 'mL';
       if (C.FIXED_TYPES.includes(f.type)) { f.unit = C.FIXED_UNITS[f.type]; f.dose = 1; }
-      S.put('item:' + key, 'item', { ...i, key, name: f.name, type: f.type, unit: f.unit, dose: +f.dose, packSize: +f.packSize, order: i.order ?? Date.now(), ...(f.spoon !== undefined && { spoon: +f.spoon, perCan: +f.perCan || 0 }) });
+      S.put('item:' + key, 'item', { ...i, key, name: f.name, type: f.type, unit: f.unit, dose: +f.dose, packSize: +f.packSize, order: i.order ?? Date.now(), ...(f.spoon !== undefined && { spoon: +f.spoon, spoonG: +f.spoonG, canG: +f.canG || 0 }) });
       if (!v || +f.dose === i.dose) return;
       for (const kind of ['routine', 'cycle', 'once']) for (const { id, ts, by, ...r } of C.rows(X, kind)) {
         const current = kind === 'once' ? r.date >= today : !r.to || r.to >= today;
@@ -624,9 +624,9 @@ const actions = {
   },
   stock: (v, el) => {
     const i = C.item(X, v), type = el.dataset.t, can = C.isCan(i);
-    openDialog(`<h2>${esc(i.name)} ${type === 'set' ? '지금 남은 양' : '새로 받은 양'}</h2>${packSize(i) ? `<p class="muted">1팩은 ${packSize(i)}mL예요. 반쯤 쓴 팩은 0.5로 적어주세요.</p>` : ''}${can ? '<p class="muted">캔 수로 적어주세요. 반쯤 남은 캔은 0.5예요. 먹일 때마다 스푼만큼 줄어요.</p>' : ''}${field(packSize(i) ? '팩 수' : can ? '캔 수' : `양(${esc(i.unit)})`, 'qty', '', NUM + ' required')}${can ? field('1캔에서 나오는 스푼 수', 'perCan', i.perCan || '', 'type="number" step="0.5" min="1" inputmode="decimal" required') : ''}`,
+    openDialog(`<h2>${esc(i.name)} ${type === 'set' ? '지금 남은 양' : '새로 받은 양'}</h2>${packSize(i) ? `<p class="muted">1팩은 ${packSize(i)}mL예요. 반쯤 쓴 팩은 0.5로 적어주세요.</p>` : ''}${can ? '<p class="muted">캔 수로 적어주세요. 반쯤 남은 캔은 0.5예요. 먹일 때마다 스푼만큼 줄어요.</p>' : ''}${field(packSize(i) ? '팩 수' : can ? '캔 수' : `양(${esc(i.unit)})`, 'qty', '', NUM + ' required')}${can ? field('1캔 용량(g) — a/d캔은 156g', 'canG', i.canG || C.CAN_G, 'type="number" step="1" min="1" inputmode="numeric" required') : ''}`,
       f => {
-        if (can) S.put('item:' + v, 'item', { ...C.get(S.index(), 'item:' + v), perCan: +f.perCan });
+        if (can) S.put('item:' + v, 'item', { ...C.get(S.index(), 'item:' + v), canG: +f.canG });
         S.put(uid('stock'), 'stock', { itemId: v, type, qty: +f.qty * (packSize(i) || 1), at: Date.now() });
       });
   },

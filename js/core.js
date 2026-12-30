@@ -18,10 +18,15 @@ export const HOSPITAL_TYPES = ['pre', 'post', 'powder', 'fluid'];
 // 영양캔은 한 끼에 스푼(베스킨라빈스)으로 조금씩 먹는다. 직접 만든 '영양캔' 항목도 같이 본다
 export const isCan = it => !!it && (it.key === 'can' || (it.type === 'topping' && /영양캔/.test((it.name || '').replace(/\s/g, ''))));
 export const SPOONS_PER_MEAL = 1.25; // 1~1.5스푼의 가운데 값
+// 베스킨라빈스 분홍 숟가락 1스푼의 무게(g). 공식 수치가 없어 티스푼(5mL) 기준으로 잡은 추정값
+export const SPOON_G = 5;
+// 1캔에서 나오는 스푼 수. 영양캔은 a/d캔이 기본이고, 다른 캔은 용량(g)을 바꾼다
+export const CAN_G = 156; // 힐스 a/d 1캔
+export const spoonsPerCan = it => (it.canG || CAN_G) / (it.spoonG || SPOON_G);
 // 남은 양은 약, 수액, 영양캔만 계산한다
 export const tracked = it => !!it && ([...MED_TYPES, 'fluid'].includes(it.type) || isCan(it));
-// 한 번 먹을 때 재고에서 빠지는 양. 영양캔은 캔 단위(1캔에서 나오는 스푼 수를 모르면 null)
-export const useOf = (it, amount) => !isCan(it) ? amount : it.perCan > 0 ? (it.spoon || SPOONS_PER_MEAL) / it.perCan : null;
+// 한 번 먹을 때 재고에서 빠지는 양. 영양캔은 캔 단위
+export const useOf = (it, amount) => !isCan(it) ? amount : (it.spoon || SPOONS_PER_MEAL) / spoonsPerCan(it);
 const ORDER = { pre: 1, food: 2, topping: 3, powder: 4, post: 5, eye: 6, fluid: 7, etc: 8, poop: 9 };
 
 // 새 항목의 이름을 보고 종류를 짐작한다. 위에서부터 먼저 맞는 것. 모르면 기타(체크만)
@@ -164,7 +169,7 @@ export function dayStatus(x, date, today) {
 // 재고를 센 시점 이후의 추가분과 사용분을 반영
 export function stockLeft(x, key) {
   const it = item(x, key);
-  if (!tracked(it) || useOf(it, 1) === null) return null;
+  if (!tracked(it)) return null;
   const st = rows(x, 'stock').filter(s => s.itemId === key).sort((a, b) => a.at - b.at);
   const base = st.filter(s => s.type === 'set').pop();
   if (!base) return null;
