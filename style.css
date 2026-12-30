@@ -1,8 +1,8 @@
-:root { --main:#2f6f62; --bg:#f6f4ef; --card:#fff; --text:#1f2421; --line:#d9d5cb; --warn:#b3261e; --amber:#8a5300; }
+:root { --main:#1f6b5c; --main-soft:#dcefe9; --bg:#f3f1ec; --card:#fff; --text:#171c19; --sub:#47504b; --line:#d3cec2; --warn:#b3261e; --amber:#8a5300; --powder:#5b3fa8; }
 * { box-sizing: border-box; }
 body { margin:0; font:17px/1.5 system-ui, "Malgun Gothic", sans-serif; background:var(--bg); color:var(--text); word-break:keep-all; }
 main { max-width:640px; margin:0 auto; padding:10px 10px calc(84px + env(safe-area-inset-bottom)); }
-h1 { font-size:21px; margin:6px 0; } h2 { font-size:19px; margin:0 0 6px; } h3 { font-size:17px; margin:12px 0 6px; }
+h1 { font-size:22px; margin:8px 0; letter-spacing:-.3px; } h2 { font-size:19px; margin:0 0 6px; } h3 { font-size:17px; margin:12px 0 6px; }
 button, input, select, textarea { font:inherit; color:inherit; }
 button { min-height:44px; padding:4px 12px; border:1.5px solid var(--line); border-radius:10px; background:var(--card); cursor:pointer; }
 button.primary { background:var(--main); border-color:var(--main); color:#fff; font-weight:700; }
@@ -11,11 +11,11 @@ button.danger { color:var(--warn); }
 input, select, textarea { width:100%; min-height:44px; padding:8px; border:1.5px solid var(--line); border-radius:10px; background:#fff; }
 input[type=checkbox] { width:22px; min-height:22px; vertical-align:middle; margin-right:8px; }
 label { display:block; margin:8px 0; }
-.card { background:var(--card); border-radius:14px; padding:12px; margin:10px 0; box-shadow:0 1px 3px #0002; }
+.card { background:var(--card); border:1px solid #e4e0d6; border-radius:14px; padding:12px; margin:10px 0; box-shadow:0 1px 4px #0000001a; }
 .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .row > .grow { flex:1; min-width:0; }
 .between { justify-content:space-between; }
-.muted { color:#5d645f; font-size:14px; }
+.muted { color:var(--sub); font-size:14px; }
 .entry { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
 .check { width:50px; height:50px; flex:none; border-radius:50%; font-size:24px; padding:0; }
 .check.done { background:var(--main); border-color:var(--main); color:#fff; }
@@ -76,20 +76,53 @@ button.banner { display:block; width:calc(100% - 20px); text-align:left; }
 nav { position:fixed; left:0; right:0; bottom:0; display:flex; background:#fff; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
 nav button { flex:1; border:0; border-radius:0; min-height:58px; font-size:13px; line-height:1.4; padding:4px 0; }
 nav button.on { background:#dcefe9; color:var(--main); }
+/* 달력: 위아래로 긴 날짜칸에 날짜 → 체크 상태 → 가루약·병원 표시 */
 .cal { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:3px; text-align:center; }
-.cal button { min-height:50px; padding:1px; border-radius:8px; font-size:13px; line-height:1.15; }
-.calpage > .row:first-child button { min-height:36px; }
-.calpage h1 { font-size:18px; margin:0; }
-.calpage > .row:first-child { margin-bottom:4px; }
-.calpage .legend { font-size:12px; margin:6px 0 4px; }
-.calpage .card { padding:8px 12px; margin:6px 0; font-size:14px; }
+.cal > b { font-size:13px; color:var(--sub); }
+.cal > b:nth-child(1) { color:var(--warn); } .cal > b:nth-child(7) { color:#2456a6; }
+.cal button { display:flex; flex-direction:column; align-items:center; gap:2px; min-height:74px; padding:3px 1px; border-radius:10px; line-height:1.15; overflow:hidden; }
+.cal .num { font-size:16px; font-weight:700; }
+.cal button:nth-of-type(7n+1) .num { color:var(--warn); } .cal button:nth-of-type(7n) .num { color:#2456a6; }
+.st { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; flex:none; border-radius:50%; font-size:13px; font-weight:800; font-style:normal; line-height:1; }
+.st.done { background:var(--main); color:#fff; }
+.st.partial { background:#ffe08a; color:#5c3a00; }
+.st.todo { color:#6b736e; }
+.st.missed { background:var(--warn); color:#fff; }
+.tag { display:inline-block; max-width:100%; padding:1px 4px; border-radius:5px; font-size:12px; font-weight:800; font-style:normal; line-height:16px; white-space:nowrap; }
+.tag.powder { background:var(--powder); color:#fff; }
+.tag.visit { background:#fff; color:#8c1d18; border:1.5px solid currentColor; line-height:14px; }
+.tag.short { background:#fdecea; color:var(--warn); }
+/* 병원 방문 5일 전 → 당일: 노랑에서 빨강으로 */
+.hosp.h5 { --h-bg:#fff6cc; --h-line:#d9b526; }
+.hosp.h4 { --h-bg:#ffeaa0; --h-line:#c99700; }
+.hosp.h3 { --h-bg:#ffd97a; --h-line:#b97c00; }
+.hosp.h2 { --h-bg:#ffbe6b; --h-line:#b25a00; }
+.hosp.h1 { --h-bg:#ff9d76; --h-line:#a8321c; }
+.hosp.h0 { --h-bg:#b3261e; --h-line:#7d130d; }
+.cal button.hosp, .visitcard.hosp, .banner.hosp { background:var(--h-bg); border-color:var(--h-line); color:var(--text); }
+.cal button.hosp { border-width:2px; }
+.cal button.h0, .visitcard.h0, .banner.h0 { color:#fff; }
+.cal button.h0 .num { color:#fff; }
+.visitcard { display:flex; align-items:center; gap:12px; margin:6px 0; padding:8px 12px; border:2px solid var(--line); border-radius:12px; background:var(--card); font-size:15px; }
+.visitcard b { font-size:18px; }
+.visitcard small, .banner small { display:block; font-size:13px; font-weight:400; }
+.dday { flex:none; min-width:64px; font-size:24px; font-weight:800; text-align:center; letter-spacing:-.5px; }
+.banner.hosp { display:flex; align-items:center; gap:12px; border-width:2px; font-size:16px; }
+.monthbar button { min-height:40px; min-width:52px; }
+.calpage h1 { font-size:20px; margin:0; }
+.calpage > .monthbar { margin-bottom:4px; }
+.calpage .legend { display:flex; flex-wrap:wrap; gap:4px 10px; font-size:12px; margin:8px 0 6px; }
+.calpage .legend span { display:inline-flex; align-items:center; gap:4px; }
+.calpage .legend .st { width:17px; height:17px; font-size:11px; }
+.calpage .card { padding:8px 12px; margin:8px 0; font-size:14px; }
 .calpage .card h2 { font-size:16px; margin:0 0 2px; }
 .calpage .card .entry { flex-wrap:nowrap; gap:6px; padding:4px 0; }
-.calpage .card .muted, .calpage > .row .muted { font-size:12px; }
+.calpage .card .muted, .calpage > .row .muted { font-size:13px; }
 .calpage button.small { min-height:34px; font-size:14px; padding:0 10px; }
-.cal button.today { border-color:var(--main); border-width:3px; }
+.cal button.today { border-color:var(--main); border-width:3px; box-shadow:0 0 0 2px var(--main-soft); }
 .cal button.picked { background:#fdecea; border-color:var(--warn); border-width:3px; }
 .cal .out { visibility:hidden; }
+.cal .out.hosp { visibility:visible; }
 button:disabled { opacity:.45; }
 dialog { border:0; border-radius:14px; padding:16px; width:min(520px, 92vw); max-height:88vh; }
 dialog::backdrop { background:#0007; }
@@ -129,3 +162,32 @@ body:has(#undo:not([hidden])) main { padding-bottom:calc(140px + env(safe-area-i
 .tops button.on { background:var(--warn); color:#fff; }
 .col { display:flex; flex-direction:column; gap:8px; }
 .col .muted { margin:0 0 6px; }
+
+/* 다른 탭 다듬기 */
+nav { box-shadow:0 -2px 8px #0000000f; }
+nav button { color:var(--sub); }
+nav button .ic { display:block; width:46px; margin:0 auto 1px; border-radius:14px; font-size:18px; line-height:28px; }
+nav button.on { background:none; font-weight:800; }
+nav button.on .ic { background:var(--main-soft); }
+#view > h1 { padding:0 2px; }
+#view > .row.between h1 { font-size:20px; }
+#view > .row.between > button[data-a=day] { min-width:52px; }
+.card h2 { font-size:17px; }
+.card > .entry:first-of-type { border-top:0; }
+.wide { width:100%; margin-top:4px; }
+/* 약·재고: 항목마다 카드 하나, 남은 양을 크게 */
+.stocks .stock { flex-wrap:nowrap; gap:8px; margin:8px 0; padding:10px 12px; border-top:1px solid #e4e0d6; }
+.stocks button.name { min-height:28px; font-size:15px; color:var(--sub); background:none; }
+.stocks .amount { font-size:21px; font-weight:800; line-height:1.3; }
+.stocks .amount.none { font-size:15px; font-weight:400; color:var(--sub); }
+.stocks .note { font-size:13px; }
+.stocks .stock.soon { border:2px solid var(--warn); background:#fff5f4; }
+.stocks .stock.soon .amount, .stocks .stock.soon .note { color:var(--warn); }
+/* 건강·설정 */
+#health label, #walk label, dialog label { font-size:14px; font-weight:700; color:var(--sub); }
+#health input, #health select, #walk input, dialog input, dialog select { font-size:17px; font-weight:400; color:var(--text); }
+#health .primary, #walk .primary { width:100%; }
+#view > button[data-a=report] { width:100%; }
+.card p { margin:4px 0 8px; }
+table { background:#fff; }
+th { background:var(--main-soft); }
