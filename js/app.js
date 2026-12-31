@@ -15,7 +15,7 @@ const UNITS = { pre: '알', post: '알', powder: '포', eye: '방울', fluid: 'm
 const LEVELS = { food: { ask: '얼마나 먹었나요?', opts: ['다 먹음', '절반', '조금'] } };
 
 S.index(); // 하루가 바뀌는 시각을 먼저 읽는다
-const ui = { tab: 'today', date: C.localDate(), month: C.localDate().slice(0, 7), addSlot: null, repeat: false, showWarnings: false, showNames: false, picking: null, pickTops: false, picks: new Set(), topOpen: null, rem: null, remAll: false, rems: new Set() };
+const ui = { tab: 'today', date: C.localDate(), month: C.localDate().slice(0, 7), addSlot: null, repeat: false, showWarnings: false, showNames: false, picking: null, pickTops: false, picks: new Set(), topOpen: null, wipeMenu: false, rem: null, remAll: false, rems: new Set() };
 let X, today;
 
 // ---------- 창 ----------
@@ -46,24 +46,25 @@ function banners() {
     const y = C.addDays(today, -1);
     const slots = C.slots(X);
     const left = slots.flatMap(s => C.due(C.dayEntries(X, y, today)).filter(e => e.slot === s.key && !e.parent && !e.log).map(e => `${s.name} ${e.name}`));
-    if (left.length) out.push(`<button class="banner amber" data-a="open" data-v="${y}">어제 체크 안 됨: ${esc(left.slice(0, 2).join(', '))}${left.length > 2 ? ` 외 ${left.length - 2}개` : ''} ▶</button>`);
+    if (left.length) out.push(`<button class="banner amber line" data-a="open" data-v="${y}">어제 안 한 것 ${left.length}개 ▶ · ${esc(left.slice(0, 2).join(', '))}</button>`);
   }
   // 가루약은 2일 복용·3일 단약 고정이라 고를 것이 없다. 쉬는 날만 알려준다
   for (const c of C.cyclesOn(X, today, today)) {
     if (c.status === 'rest') b('blue', `오늘은 ${esc(C.item(X, c.cycle.itemId)?.name)} 쉬는 날 (${c.n}/${C.OFF_DAYS}일째)`);
   }
+  if (!['today', 'calendar'].includes(ui.tab)) return out.join('');
   // 약·병원 경고는 여러 개면 한 줄로 접는다 (병원 방문이 맨 앞)
   const red = [];
   const h = C.hospitalVisit(X, today);
   // 병원 방문은 5일 전부터 가까울수록 진하게
-  if (h && h.days <= 5 && ui.tab !== 'calendar') b(`hosp h${Math.max(0, h.days)}`, `<span class="dday">${dday(h.days)}</span><span>🏥 병원 방문 ${md(h.date)}<small>${esc(h.name)} 기준${h.moved ? ' · 휴무일이라 앞당김' : ''}${h.closed ? ' · 휴무일이에요! 전화해 보세요' : ''}</small></span>`);
+  if (h && h.days <= 5 && ui.tab !== 'calendar') b(`hosp h${Math.max(0, h.days)}`, `<span class="dday">${dday(h.days)}</span><span>🏥 병원 ${md(h.date)}<small> · ${esc(h.name)} 기준${h.moved ? ' · 휴무일이라 앞당김' : ''}${h.closed ? ' · 휴무일이에요! 전화해 보세요' : ''}</small></span>`);
   for (const w of C.warnings(X, today)) {
     if (w.kind === 'low') red.push(`⚠ ${esc(w.name)} 1팩 이하로 남았어요 (${w.left}mL)`);
     else red.push(`⚠ ${esc(w.name)} 곧 떨어져요: ${md(w.date)}부터 부족 (${when(w.days)})`);
   }
   if (red.length === 1) b('red', red[0]);
   else if (red.length) {
-    out.push(`<button class="banner red" data-a="warnings" aria-expanded="${ui.showWarnings}">${ui.showWarnings ? `경고 ${red.length}건 · 접기 ▲` : `${red[0]}<br>외 ${red.length - 1}건 더 보기 ▼`}</button>`);
+    out.push(`<button class="banner red line" data-a="warnings" aria-expanded="${ui.showWarnings}">${ui.showWarnings ? `경고 ${red.length}건 · 접기 ▲` : `⚠ 경고 ${red.length}건 ▼ · ${red[0].replace('⚠ ', '')}`}</button>`);
     if (ui.showWarnings) red.forEach(t => b('red', t));
   }
   return out.join('');
@@ -72,12 +73,16 @@ function banners() {
 // ---------- 체크리스트 ----------
 const CAN_TOP = ['food', 'pre', 'post', 'powder']; // 토핑을 섞을 수 있는 종류
 // 체크 화면의 모든 줄은 같은 틀을 쓴다: 이름 | 동그라미 칸 3개 | ⋯ (동그라미가 세로로 나란히 선다)
-const chips = (e, tops) => tops.length ? `<span class="tops">${tops.map(t => e.log ? `<span>${esc(t.name)}</span>`
-  : `<button class="topchip" data-a="topshow" data-k="${esc(e.key)}" aria-label="${esc(t.name)} 빼기 열기"><span>${esc(t.name)}</span></button>`).join('')}</span>` : '';
+// 먹인 뒤에도 토핑을 고칠 수 있다. "못 먹음"으로 남긴 칸만 막는다
+const canEdit = e => !e.log || e.log.status === 'done';
+// 매일 붙는 토핑은 작게 "매일"을 달아 오늘만 넣은 것과 구별한다
+const chipText = t => `<span>${esc(t.name)}${t.source === 'daily' ? '<em>매일</em>' : ''}</span>`;
+const chips = (e, tops) => tops.length ? `<span class="tops">${tops.map(t => !canEdit(e) ? chipText(t)
+  : `<button class="topchip" data-a="topshow" data-k="${esc(e.key)}" aria-label="${esc(t.name)} 빼기 열기">${chipText(t)}</button>`).join('')}</span>` : '';
 // 토핑 이름을 누르면 그 칸에 붙은 토핑만 아래에 나오고, 누르면 바로 빠진다
-const topRow = (e, tops) => !e.log && tops.length && ui.topOpen === `${ui.date}|${e.key}`
+const topRow = (e, tops) => canEdit(e) && tops.length && ui.topOpen === `${ui.date}|${e.key}`
   ? `<div class="toprow">${tops.map(t => `<button data-a="topremove" data-k="${esc(t.key)}" aria-label="${esc(t.name)} 빼기">${esc(t.name)} ✕</button>`).join('')}</div>` : '';
-const addTop = e => !e.log && CAN_TOP.includes(e.type) ? `<button class="addtop" data-a="topping" data-k="${esc(e.key)}">+ 토핑</button>` : '';
+const addTop = e => canEdit(e) && CAN_TOP.includes(e.type) ? `<button class="addtop" data-a="topping" data-k="${esc(e.key)}">+ 토핑</button>` : '';
 // 토핑이 여러 개 쌓였을 때 한 번에 뺀다
 const clearTops = (e, tops) => !e.log && tops.length > 1 ? `<button class="addtop cleartop" data-a="topclear" data-k="${esc(e.key)}">토핑 모두 빼기</button>` : '';
 const checkBtn = (e, text, locked) => `<button class="check ${e.log?.status || ''}" data-a="check" data-k="${esc(e.key)}" aria-label="${esc(e.name)} ${e.log ? '체크 취소' : '완료'}"${locked ? ' disabled' : ''}>${text}</button>`;
@@ -203,7 +208,7 @@ function calendarView() {
     ${h ? `<div class="visitcard ${h.days <= 5 ? `hosp h${Math.max(0, h.days)}` : ''}"><span class="dday">${dday(h.days)}</span><span>🏥 병원 방문 <b>${md(h.date)}</b><small>${esc(h.name)} 기준</small></span></div>` : ''}
     <div class="cal">${[...'일월화수목금토'].map(d => `<b>${d}</b>`).join('')}${cells}</div>
     <p class="muted legend"><span><i class="st done">✓</i>완료</span><span><i class="st partial">△</i>일부</span><span><i class="st todo">□</i>미완료</span><span><i class="st missed">✕</i>못 먹음</span><span><i class="tag powder">가루</i>먹는 날</span><span><i class="tag short">부족</i>약 부족</span></p>
-    ${ui.picking === null ? '<div class="row between"><span class="muted">날짜를 누르면 그날 기록이 보여요.</span><span class="row"><button class="small" data-a="picktops">토핑 삭제</button><button class="small" data-a="pickdays">삭제</button></span></div>'
+    ${ui.picking === null && ui.wipeMenu ? '<div class="row between"><button class="small" data-a="wipemenu" aria-expanded="true">닫기</button><span class="row"><button class="small" data-a="picktops">토핑 삭제</button><button class="small" data-a="pickdays">삭제</button></span></div>' : ui.picking === null ? '<div class="row between"><span class="muted">날짜를 누르면 그날 기록이 보여요.</span><button class="small" data-a="wipemenu" aria-expanded="false">정리 ▾</button></div>'
       : `<div class="row"><b class="grow">${ui.picking ? `${+ui.picking.slice(5, 7)}/${+ui.picking.slice(8)}부터` : '시작 날짜 선택'}</b><button class="small danger" data-a="${ui.pickTops ? 'wipetops' : 'wipe'}" ${ui.picking ? '' : 'disabled'}>${ui.pickTops ? '토핑 삭제' : '전부 삭제'}</button><button class="small" data-a="pickdays">취소</button></div>`}
     ${cycleCard()}</div>`;
 }
@@ -317,8 +322,8 @@ function settingsView() {
       ${!S.cloudReady ? '<p class="muted">아직 공유 서버가 설정되지 않아 이 휴대폰에만 저장돼요. 설치안내.md를 따라 설정하세요.</p>'
       : f ? `<p>가족 코드 <b>${esc(f.code)}</b></p><button data-a="invite">초대 링크 복사</button>`
       : '<div class="row"><button class="primary" data-a="create">가족 만들기</button><button data-a="join">코드로 참여</button></div>'}</div>
-    <div class="card"><h2>알림</h2><form id="push">${[['meds', '투약 시간'], ['remind', '30분 지난 미완료'], ['stock', '약·수액 부족'], ['hospital', '병원 방문']]
-      .map(([k, t]) => `<label><input type="checkbox" name="${k}" ${p[k] ? 'checked' : ''}>${t}</label>`).join('')}<button class="primary">이 휴대폰 알림 켜기/저장</button></form>
+    <div class="card"><h2>${S.pushReady ? '알림' : '캘린더'}</h2>${!S.pushReady ? '' : `<form id="push">${[['meds', '투약 시간'], ['remind', '30분 지난 미완료'], ['stock', '약·수액 부족'], ['hospital', '병원 방문']]
+      .map(([k, t]) => `<label><input type="checkbox" name="${k}" ${p[k] ? 'checked' : ''}>${t}</label>`).join('')}<button class="primary">이 휴대폰 알림 켜기/저장</button></form>`}
       <p><button data-a="ics">휴대폰 캘린더로 내보내기 (30일)</button></p></div>
     <div class="card"><button class="fold" data-a="names" aria-expanded="${ui.showNames}">${ui.showNames ? '▼' : '▶'} 항목 이름 관리</button>${!ui.showNames ? '' : C.items(X).map(i => `<div class="entry"><div class="info">${esc(i.name)} <span class="muted">${TYPES[i.type]}</span></div><button class="small" data-a="item" data-v="${i.key}">수정·삭제</button></div>`).join('')}</div>
     <div class="card"><h2>병원 휴무일</h2><p>매주: ${s.closedDays.map(d => '일월화수목금토'[d]).join(', ') || '없음'}<br>날짜: ${s.holidays.map(md).join(', ') || '없음'}</p><button data-a="holiday">수정</button></div>
@@ -401,13 +406,14 @@ const actions = {
   close: () => $('#dlg').close(),
   warnings: () => { ui.showWarnings = !ui.showWarnings; },
   names: () => { ui.showNames = !ui.showNames; },
-  tab: v => { ui.tab = v; ui.picking = null; scrollTo(0, 0); },
+  tab: v => { ui.tab = v; ui.picking = null; ui.wipeMenu = false; scrollTo(0, 0); },
   day: v => { ui.date = C.addDays(ui.date, +v); },
   gotoday: () => { ui.date = today; },
   open: v => {
     if (ui.picking !== null) { ui.picking = v; return; }
     ui.date = v; ui.tab = 'today'; scrollTo(0, 0);
   },
+  wipemenu: () => { ui.wipeMenu = !ui.wipeMenu; },
   pickdays: () => { ui.picking = ui.picking === null ? '' : null; ui.pickTops = false; },
   picktops: () => { ui.picking = ''; ui.pickTops = true; },
   // 고른 날부터 모든 칸의 토핑만 뺀다. 밥·약과 이미 체크한 기록은 남는다
@@ -559,7 +565,8 @@ const actions = {
     const t = entry(el.dataset.k);
     $('#dlg').close();
     undoable(`${t.name} 뺐어요`, () => {
-      if (t.onceId) S.del(t.onceId); else S.put(`skip:${ui.date}:${t.key}`, 'skip', {});
+      if (t.log) S.del(logId(t.key)); // 기록을 지워야 목록에서 빠지고 재고도 돌아온다
+      if (t.onceId) S.del(t.onceId); else if (t.source !== 'log') S.put(`skip:${ui.date}:${t.key}`, 'skip', {});
     });
   },
   remove: (_, el) => {
@@ -582,27 +589,37 @@ const actions = {
   },
   topping: (_, el) => {
     const e = entry(el.dataset.k);
+    const repeats = e.source === 'daily' || e.source === 'cycle';
     openDialog(`<h2>${esc(e.name)}에 섞을 토핑</h2>
+      ${repeats ? '<div class="row scope"><button type="button" class="on" data-a="topscope" data-v="0" aria-pressed="true">오늘만</button><button type="button" data-a="topscope" data-v="1" aria-pressed="false">매일</button></div>' : ''}
       <div class="row">${C.items(X).filter(i => i.type === 'topping').map(i => toppingsOf(e).some(t => t.itemId === i.key)
         ? `<button type="button" disabled>${esc(i.name)} (이미 있음)</button>`
         : `<button type="button" data-a="toppick" data-v="${i.key}" aria-pressed="false">${esc(i.name)}</button>`).join('')}</div>
       <div class="row" style="margin-top:10px"><button type="button" class="primary" data-a="addtop" data-k="${esc(e.key)}" disabled>추가</button></div>
+      ${e.log ? '<p class="muted">이미 체크한 칸이라 넣는 토핑도 먹은 것으로 기록돼요.</p>' : ''}
       ${e.source === 'cycle' ? '<p class="muted">가루약 쉬는 날에는 이 토핑도 안 보여요.</p>' : ''}`);
   },
-  // 붙는 항목이 매일 나오면 토핑도 매일, 하루짜리면 그날만
+  topscope: (_, el) => {
+    for (const b of $('#dlg').querySelectorAll('[data-a=topscope]')) { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', b === el); }
+  },
   addtop: (_, el) => {
     const e = entry(el.dataset.k);
     const have = new Set(toppingsOf(e).map(t => t.itemId)); // 창을 연 사이 다른 가족이 넣었을 수 있다
+    const daily = $('#dlg [data-a=topscope][data-v="1"]')?.classList.contains('on');
     for (const b of [...$('#dlg').querySelectorAll('[data-a=toppick][aria-pressed=true]')]) {
       if (have.has(b.dataset.v)) continue;
       const t = { itemId: b.dataset.v, slot: e.slot, amount: C.item(X, b.dataset.v).dose, parent: e.key };
-      if (e.source !== 'daily' && e.source !== 'cycle') { S.put(uid('once'), 'once', { date: ui.date, ...t }); continue; }
-      // 뒤 날짜에 이미 넣어 둔 같은 토핑은 지워야 그날부터 두 개가 되지 않는다
-      for (const r of C.rows(S.index(), 'routine')) if (r.parent === e.key && r.itemId === t.itemId && r.from > ui.date) S.del(r.id);
       // 오늘만 뺐던 매일 토핑은 새로 만들지 않고 되살린다
       const old = C.rows(S.index(), 'routine').find(r => r.parent === e.key && r.itemId === t.itemId && r.from <= ui.date && (!r.to || r.to >= ui.date));
-      if (old) S.del(`skip:${ui.date}:${t.itemId}-${old.slot}-r-${old.id}`);
-      else S.put(uid('routine'), 'routine', { ...t, from: ui.date, to: null });
+      if (old) { S.del(`skip:${ui.date}:${t.itemId}-${old.slot}-r-${old.id}`); continue; }
+      if (!daily) { S.put(uid('once'), 'once', { date: ui.date, ...t }); continue; }
+      // 뒤 날짜에 이미 넣어 둔 같은 토핑은 지워야 그날부터 두 개가 되지 않는다
+      for (const r of C.rows(S.index(), 'routine')) if (r.parent === e.key && r.itemId === t.itemId && r.from > ui.date) S.del(r.id);
+      S.put(uid('routine'), 'routine', { ...t, from: ui.date, to: null });
+    }
+    // 이미 먹인 칸에 넣은 토핑은 같은 시각의 기록을 남겨 재고에서도 뺀다
+    if (e.log?.status === 'done') for (const t of C.dayEntries(S.index(), ui.date, today)) {
+      if (t.parent === e.key && !t.log && !have.has(t.itemId)) saveLog(t, { at: e.log.at, created: e.log.created });
     }
     $('#dlg').close();
   },

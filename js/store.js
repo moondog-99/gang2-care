@@ -9,6 +9,7 @@ if (!saved) for (const r of C.defaults(C.localDate())) state.records[r.id] = r;
 for (const r of C.defaults(C.localDate())) if (r.kind === 'item') state.records[r.id] ||= r;
 
 export const cloudReady = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
+export const pushReady = !!VAPID_PUBLIC_KEY; // 알림 키가 없으면 알림 켜기를 보여주지 않는다
 export const net = { online: navigator.onLine, connected: false, error: '' };
 let sb = null, channel = null, listener = () => {};
 export const onChange = f => { listener = f; };
