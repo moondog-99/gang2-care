@@ -609,9 +609,9 @@ const actions = {
     for (const b of [...$('#dlg').querySelectorAll('[data-a=toppick][aria-pressed=true]')]) {
       if (have.has(b.dataset.v)) continue;
       const t = { itemId: b.dataset.v, slot: e.slot, amount: C.item(X, b.dataset.v).dose, parent: e.key };
-      // 오늘만 뺐던 매일 토핑은 새로 만들지 않고 되살린다
+      // 오늘만 뺐던 매일 토핑을 "매일"로 다시 넣으면 되살린다. "오늘만"이면 되살리지 않고 오늘 것만 새로 넣는다
       const old = C.rows(S.index(), 'routine').find(r => r.parent === e.key && r.itemId === t.itemId && r.from <= ui.date && (!r.to || r.to >= ui.date));
-      if (old) { S.del(`skip:${ui.date}:${t.itemId}-${old.slot}-r-${old.id}`); continue; }
+      if (old && daily) { S.del(`skip:${ui.date}:${t.itemId}-${old.slot}-r-${old.id}`); continue; }
       if (!daily) { S.put(uid('once'), 'once', { date: ui.date, ...t }); continue; }
       // 뒤 날짜에 이미 넣어 둔 같은 토핑은 지워야 그날부터 두 개가 되지 않는다
       for (const r of C.rows(S.index(), 'routine')) if (r.parent === e.key && r.itemId === t.itemId && r.from > ui.date) S.del(r.id);
