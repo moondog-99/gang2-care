@@ -15,7 +15,7 @@ const UNITS = { pre: '알', post: '알', powder: '포', eye: '방울', fluid: 'm
 const LEVELS = { food: { ask: '얼마나 먹었나요?', opts: ['다 먹음', '절반', '조금'] } };
 
 S.index(); // 하루가 바뀌는 시각을 먼저 읽는다
-const ui = { tab: 'today', date: C.localDate(), month: C.localDate().slice(0, 7), addSlot: null, repeat: false, showWarnings: false, showNames: false, picking: null, pickTops: false, picks: new Set(), rem: null, remAll: false, rems: new Set() };
+const ui = { tab: 'today', date: C.localDate(), month: C.localDate().slice(0, 7), addSlot: null, repeat: false, showWarnings: false, showNames: false, picking: null, pickTops: false, picks: new Set(), topOpen: null, rem: null, remAll: false, rems: new Set() };
 let X, today;
 
 // ---------- 창 ----------
@@ -72,7 +72,11 @@ function banners() {
 // ---------- 체크리스트 ----------
 const CAN_TOP = ['food', 'pre', 'post', 'powder']; // 토핑을 섞을 수 있는 종류
 // 체크 화면의 모든 줄은 같은 틀을 쓴다: 이름 | 동그라미 칸 3개 | ⋯ (동그라미가 세로로 나란히 선다)
-const chips = tops => tops.length ? `<span class="tops">${tops.map(t => `<span>${esc(t.name)}</span>`).join('')}</span>` : '';
+const chips = (e, tops) => tops.length ? `<span class="tops">${tops.map(t => e.log ? `<span>${esc(t.name)}</span>`
+  : `<button class="topchip" data-a="topshow" data-k="${esc(e.key)}" aria-label="${esc(t.name)} 빼기 열기"><span>${esc(t.name)}</span></button>`).join('')}</span>` : '';
+// 토핑 이름을 누르면 그 칸에 붙은 토핑만 아래에 나오고, 누르면 바로 빠진다
+const topRow = (e, tops) => !e.log && tops.length && ui.topOpen === `${ui.date}|${e.key}`
+  ? `<div class="toprow">${tops.map(t => `<button data-a="topremove" data-k="${esc(t.key)}" aria-label="${esc(t.name)} 빼기">${esc(t.name)} ✕</button>`).join('')}</div>` : '';
 const addTop = e => !e.log && CAN_TOP.includes(e.type) ? `<button class="addtop" data-a="topping" data-k="${esc(e.key)}">+ 토핑</button>` : '';
 // 토핑이 여러 개 쌓였을 때 한 번에 뺀다
 const clearTops = (e, tops) => !e.log && tops.length > 1 ? `<button class="addtop cleartop" data-a="topclear" data-k="${esc(e.key)}">토핑 모두 빼기</button>` : '';
@@ -107,7 +111,7 @@ function cell(e, tops, ready) {
   const rec = l ? X.byId.get(`log:${ui.date}:${e.key}`) : null;
   const why = l && l.status !== 'done' ? `<span class="why">못 먹음(${esc(l.reason)})${l.note ? ' · ' + esc(l.note) : ''}</span>` : '';
   return `<div class="cell k-${esc(e.itemId)}${tops.length ? ' topped' : ''}">${checkBtn(e, l ? (l.status === 'done' ? '✓' : '✕') : '', isLocked(e))}
-    <div class="info"><div class="nameline"><b>${esc(e.name)}</b>${chips(tops)}</div><div class="sub">${origin(e)}${addTop(e)}${clearTops(e, tops)}${why}${l?.level ? `<span>${esc(l.level)}</span>` : ''}${ready ? `<span>${ready}부터</span>` : ''}
+    <div class="info"><div class="nameline"><b>${esc(e.name)}</b>${chips(e, tops)}</div>${topRow(e, tops)}<div class="sub">${origin(e)}${addTop(e)}${clearTops(e, tops)}${why}${l?.level ? `<span>${esc(l.level)}</span>` : ''}${ready ? `<span>${ready}부터</span>` : ''}
       ${l ? `<button class="when" data-a="time" data-k="${esc(e.key)}">${esc(l.at)} ${esc(rec?.by)}</button>` : ''}</div></div></div>`;
 }
 function entryHtml(e, tops) {
@@ -137,7 +141,7 @@ function groupRow(g, slot, list, inSlot, ready) {
   const next = items.find(e => !e.log);
   return `<div class="entry task group ${g}"><div class="cells">${items.map(e =>
     cell(e, inSlot.filter(t => t.parent === e.key), g === 'eye' && e === next ? ready : '')).join('')}</div>
-    ${ui.rem === `${ui.date}|${slot}` ? '<span class="more"></span>' : `<button class="more" data-a="groupmore" data-v="${slot}" data-g="${g}" aria-label="${GROUPS[g].title} 못 먹음, 빼기, 시각">⋯</button>`}</div>`;
+    ${ui.rem === `${ui.date}|${slot}` ? '<span class="more"></span>' : `<button class="more" data-a="groupmore" data-v="${slot}" data-g="${g}" data-o="${items[0].slot}" aria-label="${GROUPS[g].title} 못 먹음, 빼기, 시각">⋯</button>`}</div>`;
 }function todayView() {
   const es = viewEntries();
   return `<div class="row between"><button data-a="day" data-v="-1" aria-label="전날">◀</button>
@@ -163,7 +167,10 @@ function groupRow(g, slot, list, inSlot, ready) {
         ${list.map(e => {
           const g = groupOf(e);
           if (!g) return entryHtml(e, inSlot.filter(t => t.parent === e.key));
-          return e === list.find(x => groupOf(x) === g) ? groupRow(g, s.key, list, inSlot, eyeReadyAt(es)) : '';
+          if (e !== list.find(x => groupOf(x) === g)) return '';
+          // 다른 시간대에서 옮겨온 몫은 섞지 않고 원래 시간대별로 한 줄씩 놓는다
+          return C.slots(X).map(o => list.filter(x => x.slot === o.key && groupOf(x) === g))
+            .filter(l => l.length).map(l => groupRow(g, s.key, l, inSlot, eyeReadyAt(es))).join('');
         }).join('')}</section>`;
     }).join('')}`;
 }
@@ -251,6 +258,21 @@ const walkText = ws => ws.length ? `산책 ${ws.length}회 ${ws.reduce((n, w) =>
 const walkList = () => walksOn(ui.date).map(w => `<div class="entry line"><div class="info"><b>${esc(w.at)}</b> · ${w.minutes}분 <span class="muted">${esc(w.by)}</span></div>
   <button class="small danger" data-a="walkdel" data-v="${w.id}">삭제</button></div>`).join('') || '<p class="muted">아직 기록이 없어요.</p>';
 
+// 최근 2주: 밥 먹은 양과 건강 기록을 날짜별로 한눈에. 기록이 있는 날만 보여준다
+const LEVEL_SHORT = { '다 먹음': ['다', 'all'], '절반': ['절반', 'half'], '조금': ['조금', 'few'] };
+function recentCard() {
+  const rows = Array.from({ length: 14 }, (_, i) => {
+    const d = C.addDays(today, -i);
+    const meals = C.dayEntries(X, d, today).filter(e => e.type === 'food' && e.log)
+      .sort((a, b) => sinceStart(a.log.at) - sinceStart(b.log.at))
+      .map(e => e.log.status === 'done' ? LEVEL_SHORT[e.log.level] || ['먹음', 'all'] : ['못 먹음', 'none']);
+    const h = C.get(X, 'health:' + d);
+    const note = [h ? healthText(h) : '', walkText(walksOn(d))].filter(Boolean).join(', ');
+    return meals.length || note ? `<div class="recent"><b>${+d.slice(5, 7)}/${+d.slice(8)}(${'일월화수목금토'[C.weekday(d)]})</b><div>${meals.length ? `<span class="meals">밥 ${meals.map(([t, c]) => `<i class="${c}">${t}</i>`).join('')}</span>` : ''}${note ? `<small>${esc(note)}</small>` : ''}</div></div>` : '';
+  }).join('');
+  return `<div class="card" id="recent"><h2>최근 2주</h2>${rows || '<p class="muted">아직 기록이 없어요.</p>'}</div>`;
+}
+
 function healthView() {
   const h = C.get(X, 'health:' + ui.date) || {};
   return `<h1>건강 기록</h1>
@@ -261,6 +283,7 @@ function healthView() {
       <form id="walk"><div class="row walkin">${field('나간 시각', 'at', ui.date === today ? nowTime() : '', 'type="time" required')}${field('걸은 시간(분)', 'minutes', '', 'type="number" min="1" max="600" step="1" inputmode="numeric" required')}</div>
         <div class="row">${[10, 20, 30, 60].map(n => `<button type="button" class="chip" data-a="walkmin" data-v="${n}">${n}분</button>`).join('')}</div>
         <button class="primary">산책 기록 추가</button></form></div>
+    ${recentCard()}
     <button data-a="report">병원용 요약 보기 (최근 2주)</button>`;
 }
 
@@ -522,7 +545,7 @@ const actions = {
   groupmore: (v, el) => {
     const g = el.dataset.g;
     const all = viewEntries();
-    openDialog(`<h2>${GROUPS[g].title}</h2>${groupEntries(g, all.filter(e => e.view === v)).map(e => {
+    openDialog(`<h2>${GROUPS[g].title}</h2>${groupEntries(g, all.filter(e => e.view === v && e.slot === el.dataset.o)).map(e => {
       const k = esc(e.key);
       return `<div class="row between" style="margin:8px 0"><b>${esc(e.name)} ${origin(e)}</b><span class="row">${e.log
         ? `<button type="button" data-a="time" data-k="${k}">${esc(e.log.at)} 수정</button>`
@@ -531,6 +554,7 @@ const actions = {
     }).join('')}`);
   },
   // 토핑은 이름을 누르면 바로 빠진다 (보고 있는 날짜에서만. 매일 빼기는 "삭제"에서)
+  topshow: (_, el) => { const id = `${ui.date}|${el.dataset.k}`; ui.topOpen = ui.topOpen === id ? null : id; },
   topremove: (_, el) => {
     const t = entry(el.dataset.k);
     $('#dlg').close();
