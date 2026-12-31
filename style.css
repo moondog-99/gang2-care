@@ -209,3 +209,12 @@ th { background:var(--main-soft); }
 .meals .few { background:#ffbe6b; color:#4a2400; }
 .meals .none { background:var(--warn); color:#fff; }
 .recent small { display:block; font-size:13px; color:var(--sub); }
+/* 알림은 한 줄씩 작게 */
+.banner { margin:6px auto; padding:6px 10px; font-size:14px; }
+button.banner { min-height:36px; }
+.banner.line { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.banner.hosp { gap:8px; font-size:14px; }
+.banner.hosp .dday { min-width:44px; font-size:18px; }
+.banner.hosp small { display:inline; font-size:12px; }
+.tops em { margin-left:3px; font-style:normal; font-size:10px; color:var(--main); font-weight:700; }
+.scope { margin-bottom:10px; }
