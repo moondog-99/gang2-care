@@ -158,7 +158,7 @@ body:has(#undo:not([hidden])) main { padding-bottom:calc(140px + env(safe-area-i
 .rembar button { min-height:34px; padding:0 10px; font-size:14px; }
 .task .check.pick { border-color:var(--warn); border-radius:50%; }
 .task .check.pick.on { background:var(--warn); color:#fff; font-weight:700; }
-.tops button { min-height:24px; padding:0 8px; border:1.5px solid var(--warn); border-radius:6px; background:#fff; font-size:13px; line-height:20px; }
+.tops button:not(.topchip) { min-height:24px; padding:0 8px; border:1.5px solid var(--warn); border-radius:6px; background:#fff; font-size:13px; line-height:20px; }
 .tops button.on { background:var(--warn); color:#fff; }
 .col { display:flex; flex-direction:column; gap:8px; }
 .col .muted { margin:0 0 6px; }
@@ -191,3 +191,21 @@ nav button.on .ic { background:var(--main-soft); }
 .card p { margin:4px 0 8px; }
 table { background:#fff; }
 th { background:var(--main-soft); }
+/* 토핑 이름 누르면 빼기 */
+.tops button.topchip { min-height:30px; padding:0; border:0; background:none; }
+.topchip span::after { content:' ▾'; font-size:10px; color:var(--sub); }
+.toprow { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:4px 0; font-size:13px; font-weight:700; color:var(--warn); }
+.toprow button { min-height:36px; padding:0 10px; border-color:var(--warn); border-radius:8px; color:var(--warn); font-size:14px; }
+.cell.topped:only-child { grid-column:1 / -1; }
+/* 건강: 최근 2주 */
+.recent { display:flex; gap:10px; align-items:flex-start; padding:7px 0; border-top:1px solid var(--line); }
+.card h2 + .recent { border-top:0; }
+.recent > b { flex:none; width:68px; font-size:14px; line-height:24px; }
+.recent > div { min-width:0; flex:1; }
+.meals { display:flex; flex-wrap:wrap; align-items:center; gap:4px; font-size:14px; }
+.meals i { padding:0 8px; border-radius:6px; font-style:normal; font-weight:700; line-height:24px; }
+.meals .all { background:var(--main-soft); color:var(--main); }
+.meals .half { background:#ffe08a; color:#5c3a00; }
+.meals .few { background:#ffbe6b; color:#4a2400; }
+.meals .none { background:var(--warn); color:#fff; }
+.recent small { display:block; font-size:13px; color:var(--sub); }
